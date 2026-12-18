@@ -1,0 +1,26 @@
+[package]
+name = "ccloud"
+version = "2.2.0"
+edition = "2021"
+authors = ["Hossein Pira"]
+license = "MIT"
+description = "CCloud native Rust cinema client"
+
+[dependencies]
+eframe = { version = "0.31.1", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots", "json"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+libloading = "0.8"
+dirs = "6"
+url = "2"
+open = "5"
+tinyfiledialogs = { version = "3", default-features = false }
+unicode-bidi = "0.3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+codegen-units = 1

@@ -1,0 +1,153 @@
+"""Package optimized Rust builds on their native CI hosts. Python 3.11+."""
+from pathlib import Path
+import hashlib
+import os
+import platform
+import re
+import shutil
+import subprocess as sp
+import sys
+import tarfile
+import tomllib
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+os.chdir(ROOT)
+TARGET = Path(os.environ.get('CARGO_TARGET_DIR', 'target')).resolve()
+OUT = ROOT / 'dist'
+WORK = ROOT / 'stage'
+UPSTREAM = 'https://github.com/code3-dev/CCloud-GUI/releases/download/v1.0.4/'
+VERSION = tomllib.loads(Path('Cargo.toml').read_text())['package']['version']
+
+
+def run(*args, **kw):
+    sp.run([str(x) for x in args], check=True, **kw)
+
+
+def fetch(url, digest):
+    dest = WORK / url.rsplit('/', 1)[1]
+    if not dest.exists():
+        run('curl.exe' if os.name == 'nt' else 'curl', '--fail', '--location',
+            '--retry', '3', '--output', dest, url)
+    with dest.open('rb') as f:
+        if hashlib.file_digest(f, 'sha256').hexdigest() != digest:
+            raise RuntimeError(f'SHA256 mismatch for {dest}. Check the upstream release.')
+    return dest
+
+
+def windows():
+    folder = WORK / 'windows'
+    folder.mkdir()
+    mpv = fetch('https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/'
+                '20261210/mpv-dev-x86_64-20261210-git-afd386480c.7z',
+                '9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5')
+    run('7z', 'e', '-r', '-y', f'-o{folder}', mpv, 'libmpv-2.dll')
+    assert (folder / 'libmpv-2.dll').stat().st_size > 1000000
+    base = fetch(UPSTREAM + 'CCloud-windows-portable.zip',
+                 'd6a82e36220cbbf532143881d260e733960cdbea34cc373902e3885eed58bff5')
+    with zipfile.ZipFile(base) as archive:
+        name = next(k for k in archive.namelist() if k.lower().endswith('vulkan-1.dll'))
+        (folder / 'vulkan-1.dll').write_bytes(archive.read(name))
+    shutil.copy2(TARGET / 'release/ccloud.exe', folder / 'CCloud.exe')
+    shutil.copy2('LICENSE', folder / 'LICENSE.txt')
+    shutil.copy2('assets/OFL-Vazirmatn.txt', folder / 'Vazirmatn-OFL.txt')
+    for file in ('GPL-2.txt', 'LGPL-2.1.txt', 'THIRD-PARTY.txt'):
+        shutil.copy2(Path('packaging') / file, folder)
+    nsis = shutil.which('makensis') or r'C:\Program Files (x86)\NSIS\makensis.exe'
+    output = OUT / 'CCloud-windows-setup.exe'
+    run(nsis, '/V3', f'/DSTAGE={folder}', f'/DOUTFILE={output}', 'packaging/windows.nsi')
+    run('7z', 't', output)
+    (folder / 'portable.flag').touch()
+    with zipfile.ZipFile(OUT / 'CCloud-windows-portable.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+        for path in sorted(folder.iterdir()):
+            z.write(path, path.name)
+
+
+def linux():
+    app = WORK / 'linux'
+    usr = app / 'usr'
+    docs = usr / 'share/doc/ccloud'
+    icons = usr / 'share/icons/hicolor/256x256/apps'
+    desktop = usr / 'share/applications'
+    for folder in (usr / 'bin', docs, icons, desktop):
+        folder.mkdir(parents=True)
+    binary = usr / 'bin/ccloud'
+    shutil.copy2(TARGET / 'release/ccloud', binary)
+    shutil.copy2('packaging/ccloud.desktop', desktop)
+    run('convert', 'assets/logo.png', '-resize', '256x256', icons / 'ccloud.png')
+    for path in ('LICENSE', 'assets/OFL-Vazirmatn.txt', 'packaging/THIRD-PARTY.txt'):
+        shutil.copy2(path, docs)
+    nfpm = fetch('https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_Linux_x86_64.tar.gz',
+                 '494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15')
+    with tarfile.open(nfpm) as tg:
+        tool = WORK / 'nfpm'
+        tool.write_bytes(tg.extractfile(next(p for p in tg if Path(p.name).name == 'nfpm' and p.isfile())).read())
+        tool.chmod(0o755)
+    symbols = sp.check_output(['objdump', '-T', binary], text=True)
+    minimum = max([35] + [int(v) for v in re.findall(r'GLIBC_2\.(\d+)', symbols)])
+    config = WORK / 'nfpm.yaml'
+    config.write_text(Path('packaging/nfpm.yaml').read_text().replace('2.35)', f'2.{minimum})')
+                      .replace('glibc >= 2.35', f'glibc >= 2.{minimum}'))
+    for package in ('deb', 'rpm'):
+        run(tool, 'package', '--config', config, '--packager', package,
+            '--target', OUT / f'ccloud.{package}')
+    base = fetch(UPSTREAM + 'CCloud-1.0.4%2B5-linux.AppImage',
+                 'dbc8a1e83cc4afb5e89f947f1604f8fd19e0ae1de747a9e55c418e55fe895d0e')
+    # The pinned release contains a 944632-byte type-2 runtime followed by SquashFS.
+    with base.open('rb') as f:
+        runtime = f.read(944632)
+        assert f.read(4) == b'hsqs'
+    run('unsquashfs', '-no-progress', '-offset', len(runtime), '-d', WORK / 'media',
+        base, 'usr/lib', 'usr/share/doc')
+    run(sys.executable, 'scripts/linux-media.py', WORK / 'media', app)
+    for name in ('GPL-2', 'GPL-3', 'LGPL-2.1', 'LGPL-3'):
+        shutil.copy2(Path('/usr/share/common-licenses') / name, docs)
+    shutil.copy2('packaging/AppRun', app)
+    (app / 'AppRun').chmod(0o755)
+    shutil.copy2(icons / 'ccloud.png', app)
+    shutil.copy2('packaging/ccloud.desktop', app)
+    (app / '.DirIcon').symlink_to('ccloud.png')
+    (app / 'README.txt').write_text(f'CCloud {VERSION} by Hossein Pira. Run ./AppRun. Requires glibc 2.{minimum}+. '
+        'Bundled CCloud v1.0.4 media libraries target glibc 2.39+. See usr/share/doc. '
+        'On older systems install libmpv.so.2.')
+    with tarfile.open(OUT / 'CCloud-linux.tar.gz', 'w:gz', compresslevel=5) as tg:
+        tg.add(app, arcname='CCloud')
+    squash = WORK / 'app.squashfs'
+    run('mksquashfs', app, squash, '-all-root', '-noappend', '-comp', 'zstd',
+        '-Xcompression-level', '14', '-b', '1M', '-processors', '3', '-no-progress')
+    image = OUT / 'CCloud-linux-x86_64.AppImage'
+    with image.open('wb') as dst, squash.open('rb') as src:
+        dst.write(runtime)
+        shutil.copyfileobj(src, dst)
+    image.chmod(0o755)
+    run(image, '--appimage-extract', 'usr/bin/ccloud', cwd=WORK)
+    run('cmp', binary, WORK / 'squashfs-root/usr/bin/ccloud')
+
+
+def macos():
+    base = fetch(UPSTREAM + 'CCloud-macos-universal.zip',
+                 '8a92c36ea0cd037297890f5e425728eb388aebe38c11282f05d92cb2c5b9ec0f')
+    universal = WORK / 'CCloud'
+    run('lipo', '-create', TARGET / 'x86_64-apple-darwin/release/ccloud',
+        TARGET / 'aarch64-apple-darwin/release/ccloud', '-output', universal)
+    run('lipo', universal, '-verify_arch', 'arm64', 'x86_64')
+    folder = WORK / 'mac'
+    app = folder / 'CCloud.app'
+    run(sys.executable, 'scripts/mac-bundle.py', universal, base, app)
+    for framework in sorted((app / 'Contents/Frameworks').glob('*.framework')):
+        run('codesign', '--force', '--sign', '-', framework)
+    run('codesign', '--force', '--sign', '-', app)
+    run('codesign', '--verify', '--deep', '--strict', app)
+    (folder / 'Applications').symlink_to('/Applications')
+    dmg = OUT / 'CCloud-macos-universal.dmg'
+    run('hdiutil', 'create', '-volname', 'CCloud', '-srcfolder', folder,
+        '-format', 'UDZO', '-ov', dmg)
+    run('hdiutil', 'verify', dmg)
+    (folder / 'CCloud.portable').write_text('Keep this marker beside CCloud.app to use CCloud-Data.')
+    run('zip', '-qyr', OUT / 'CCloud-macos-universal.zip', 'CCloud.app', 'CCloud.portable', cwd=folder)
+
+
+if __name__ == '__main__':
+    OUT.mkdir(exist_ok=True)
+    WORK.mkdir(exist_ok=True)
+    {'Windows': windows, 'Darwin': macos, 'Linux': linux}[platform.system()]()

@@ -1,0 +1,11 @@
+/target/
+/dist/
+*.ccloud-part
+*.tmp
+/download-test-*.mp4
+.DS_Store
+/stage/
+
+__pycache__/
+/CCloud-Data/
+/library.json

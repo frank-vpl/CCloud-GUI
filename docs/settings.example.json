@@ -1,0 +1,25 @@
+{
+  "favorites": [],
+  "history": [],
+  "downloads": [],
+  "preferences": {
+    "theme": "Dark",
+    "persian": true,
+    "volume": 75.0,
+    "speed": 1.0,
+    "player_height": 720,
+    "hardware": true,
+    "autoplay": true,
+    "resume": true,
+    "api_key": "",
+    "api_root": "",
+    "mirrors": true,
+    "fullscreen_on_play": true,
+    "subtitle_color": [
+      255,
+      255,
+      255
+    ],
+    "subtitle_scale": 1.0
+  }
+}

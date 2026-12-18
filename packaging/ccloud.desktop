@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=CCloud
+GenericName=Cinema player
+GenericName[fa]=پخش‌کننده فیلم و سریال
+Comment=CCloud by Hossein Pira
+Exec=ccloud
+Icon=ccloud
+Type=Application
+Categories=AudioVideo;Player;Video;
+Terminal=false
+StartupNotify=true

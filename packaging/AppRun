@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# Give the system player priority when available on older distributions.
+if [ -d "$HERE/usr/lib" ] && [ -z "${CCLOUD_MPV_LIBRARY:-}" ]; then
+    if [ "$(getconf GNU_LIBC_VERSION 2>/dev/null | cut -d. -f2)" -ge 39 ]; then
+        export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        export CCLOUD_MPV_LIBRARY="$HERE/usr/lib/libmpv.so.2"
+    fi
+fi
+exec "$HERE/usr/bin/ccloud" "$@"

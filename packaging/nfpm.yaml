@@ -1,0 +1,39 @@
+name: ccloud
+arch: amd64
+platform: linux
+version: 2.2.0
+section: video
+maintainer: Hossein Pira
+vendor: Hossein Pira
+description: CCloud GUI desktop client with Persian RTL navigation and integrated libmpv playback
+homepage: https://github.com/frank-vpl/CCloud-GUI
+license: MIT
+contents:
+  - src: stage/linux/usr/bin/ccloud
+    dst: /usr/bin/ccloud
+    file_info:
+      mode: 0755
+  - src: stage/linux/usr/share/applications/ccloud.desktop
+    dst: /usr/share/applications/ccloud.desktop
+  - src: stage/linux/usr/share/icons/hicolor/256x256/apps/ccloud.png
+    dst: /usr/share/icons/hicolor/256x256/apps/ccloud.png
+  - src: stage/linux/usr/share/doc/ccloud/
+    dst: /usr/share/doc/ccloud
+    type: tree
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.35)
+      - libmpv2
+      - libxkbcommon0
+      - libgl1
+      - zenity
+      - ca-certificates
+  rpm:
+    depends:
+      - glibc >= 2.35
+      - libmpv.so.2()(64bit)
+      - libxkbcommon
+      - mesa-libGL
+      - zenity
+      - ca-certificates
