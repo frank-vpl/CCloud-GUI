@@ -318,6 +318,7 @@ impl App {
                 media.retain(|m| {
                     m.id > 0
                         && !m.title.trim().is_empty()
+                        && m.visible()
                         && matches!(m.kind.as_str(), "movie" | "serie" | "series")
                 });
                 match t {
@@ -3124,6 +3125,42 @@ mod tests {
                 });
             });
         }
+    }
+    #[test]
+    fn persian_only_titles_are_dropped_from_home_and_lists() {
+        let ctx = Context::default();
+        let mut app = App::from_context(&ctx, Library::default(), false);
+        let query = Query::Movies {
+            genre: 0,
+            page: 0,
+            sort: Sort::Latest,
+        };
+        let item = |id, title: &str| Media {
+            id,
+            kind: "movie".into(),
+            title: title.into(),
+            ..Default::default()
+        };
+        app.pending.insert(Target::HomeMovie, (1, query.clone()));
+        app.pending.insert(Target::List, (1, query.clone()));
+        app.tx
+            .send(ApiResponse {
+                id: 1,
+                query,
+                result: Ok(Data::Media(vec![
+                    item(1, "Night 12"),
+                    item(2, "به روزرسانی(نصب کنار نسخه قبلی)"),
+                    item(3, "Dune Part Three ( نسخه پرده ای )"),
+                    item(4, "فيلم"),
+                ])),
+            })
+            .unwrap();
+        app.poll(&ctx);
+        assert_eq!(
+            app.home_movies.iter().map(|m| m.id).collect::<Vec<_>>(),
+            vec![1, 3]
+        );
+        assert_eq!(app.items.iter().map(|m| m.id).collect::<Vec<_>>(), vec![1, 3]);
     }
     #[test]
     fn catalog_shares_pending_pages_and_hits_the_cache() {

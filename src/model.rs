@@ -103,6 +103,36 @@ impl Source {
         valid_url(&self.url)
     }
 }
+fn is_arabic_letter(c: char) -> bool {
+    c.is_alphabetic()
+        && matches!(
+            c as u32,
+            0x0600..=0x06FF
+                | 0x0750..=0x077F
+                | 0x0870..=0x089F
+                | 0x08A0..=0x08FF
+                | 0xFB50..=0xFDFF
+                | 0xFE70..=0xFEFF
+        )
+}
+fn is_latin_letter(c: char) -> bool {
+    c.is_alphabetic()
+        && matches!(
+            c as u32,
+            0x0041..=0x005A
+                | 0x0061..=0x007A
+                | 0x00C0..=0x00D6
+                | 0x00D8..=0x00F6
+                | 0x00F8..=0x024F
+                | 0x1E00..=0x1EFF
+                | 0x2C60..=0x2C7F
+                | 0xA720..=0xA7FF
+                | 0xAB30..=0xAB6F
+                | 0xFB00..=0xFB06
+                | 0xFF21..=0xFF3A
+                | 0xFF41..=0xFF5A
+        )
+}
 pub fn valid_url(s: &str) -> bool {
     url::Url::parse(s).is_ok_and(|u| {
         matches!(u.scheme(), "https" | "http")
@@ -137,6 +167,16 @@ pub struct Media {
     pub countries: Vec<Country>,
 }
 impl Media {
+    /// Hide entries titled only in Persian/Arabic script with no Latin name.
+    pub fn visible(&self) -> bool {
+        let mut arabic = false;
+        let mut latin = false;
+        for c in self.title.chars() {
+            arabic |= is_arabic_letter(c);
+            latin |= is_latin_letter(c);
+        }
+        !arabic || latin
+    }
     pub fn key(&self) -> String {
         format!("{}:{}", self.kind, self.id)
     }
@@ -393,6 +433,31 @@ mod tests {
                 ..Default::default()
             }
             .visible());
+        }
+    }
+    #[test]
+    fn persian_or_arabic_only_titles_are_hidden() {
+        let media = |title: &str| Media {
+            title: title.into(),
+            ..Default::default()
+        };
+        for title in [
+            "به روزرسانی(نصب کنار نسخه قبلی)",
+            "فیلم",
+            "فيلم عربي",
+            "اعلام جنگ آخرین شاگرد",
+        ] {
+            assert!(!media(title).visible(), "{title}");
+        }
+        for title in [
+            "Night 12",
+            "Dune Part Three ( نسخه پرده ای )",
+            "Soul Patrol · گشت روح",
+            "Kampfansage Der letzte Schüler",
+            "東京物語",
+            "Начало",
+        ] {
+            assert!(media(title).visible(), "{title}");
         }
     }
     #[test]
