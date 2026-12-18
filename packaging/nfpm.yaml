@@ -1,7 +1,7 @@
 name: ccloud
 arch: amd64
 platform: linux
-version: 2.2.3
+version: 2.2.4
 section: video
 maintainer: Hossein Pira
 vendor: Hossein Pira

@@ -42,7 +42,7 @@ pub struct Api {
 }
 fn http() -> Client {
     Client::builder()
-        .user_agent("CCloud-Rust/2.2.3")
+        .user_agent("CCloud-Rust/2.2.4")
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(22))
         .build()

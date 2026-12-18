@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version, e.g. 2.2.3 or v2.2.3'
+        description: 'Release version, e.g. 2.2.4 or v2.2.4'
         required: true
         type: string
-        default: '2.2.3'
+        default: '2.2.4'
       publish:
         description: 'Publish a new GitHub release after all eight packages pass'
         type: boolean

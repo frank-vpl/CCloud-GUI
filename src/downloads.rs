@@ -451,7 +451,7 @@ async fn transfer(item: &Pending, emit: &impl Fn(Event)) -> Result<u64, Problem>
     let client = Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(45))
-        .user_agent("CCloud-Rust/2.2.3")
+        .user_agent("CCloud-Rust/2.2.4")
         .build()
         .map_err(|_| Problem::Network)?;
     let request = || client.get(&item.url).header(h::ACCEPT_ENCODING, "identity");
