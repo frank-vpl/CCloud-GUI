@@ -3160,7 +3160,10 @@ mod tests {
             app.home_movies.iter().map(|m| m.id).collect::<Vec<_>>(),
             vec![1, 3]
         );
-        assert_eq!(app.items.iter().map(|m| m.id).collect::<Vec<_>>(), vec![1, 3]);
+        assert_eq!(
+            app.items.iter().map(|m| m.id).collect::<Vec<_>>(),
+            vec![1, 3]
+        );
     }
     #[test]
     fn catalog_shares_pending_pages_and_hits_the_cache() {
