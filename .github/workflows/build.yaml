@@ -1,24 +1,13 @@
 
 name: CCloud • Build all platforms
 
-run-name: CCloud ${{ inputs.version }} • Windows + Linux + macOS
+run-name: CCloud • Build Windows + Linux + macOS
 
-'on':
+on:
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Select release version'
-        required: true
-        type: choice
-        options:
-          - '2.2.0'
-          - '2.1.0'
-          - '2.0.0'
-          - '1.9.0'
-        default: '2.2.0'
-
       publish:
-        description: 'Publish a new GitHub release after all packages pass'
+        description: 'Publish a GitHub release after all packages pass'
         required: true
         type: boolean
         default: false
@@ -27,16 +16,16 @@ permissions:
   contents: read
 
 concurrency:
-  group: ccloud-${{ github.workflow }}-${{ inputs.version }}
+  group: ccloud-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   prepare:
-    name: Prepare release
+    name: Read Cargo version
     runs-on: ubuntu-24.04
 
     outputs:
-      version: ${{ steps.validate.outputs.version }}
+      version: ${{ steps.version.outputs.version }}
 
     steps:
       - name: Checkout source
@@ -44,29 +33,56 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Validate version
-        id: validate
-        env:
-          REQUESTED: ${{ inputs.version }}
-        run: python3 scripts/version.py --check -- "$REQUESTED"
+      - name: Extract version from Cargo.toml
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          VERSION=$(python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+
+          with Path("Cargo.toml").open("rb") as file:
+              cargo = tomllib.load(file)
+
+          version = cargo["package"]["version"]
+
+          if not isinstance(version, str) or not version.strip():
+              raise SystemExit("Invalid package.version in Cargo.toml")
+
+          print(version)
+          PY
+          )
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid Cargo version: $VERSION"
+            exit 1
+          fi
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+          echo "### CCloud version: $VERSION" >> "$GITHUB_STEP_SUMMARY"
+
+          echo "Detected Cargo version: $VERSION"
 
       - name: Protect existing tags
         if: ${{ inputs.publish }}
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.validate.outputs.version }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
 
           TAG="v$VERSION"
 
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
-            echo "::error::Tag $TAG already exists. Select another version."
+            echo "::error::Tag $TAG already exists."
             exit 1
           fi
 
   build:
-    name: ${{ matrix.name }} • ${{ needs.prepare.outputs.version }}
+    name: ${{ matrix.name }} • v${{ needs.prepare.outputs.version }}
     needs: prepare
 
     strategy:
