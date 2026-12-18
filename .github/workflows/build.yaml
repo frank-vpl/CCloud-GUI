@@ -1,90 +1,60 @@
-
 name: CCloud • Build all platforms
-
 run-name: CCloud ${{ inputs.version }} • Windows + Linux + macOS
-
-'on':
+on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Select release version'
+        description: 'Release version, e.g. 2.2.0 or v2.2.0'
         required: true
-        type: choice
-        options:
-          - '2.2.0'
-          - '2.1.0'
-          - '2.0.0'
-          - '1.9.0'
+        type: string
         default: '2.2.0'
-
       publish:
-        description: 'Publish a new GitHub release after all packages pass'
-        required: true
+        description: 'Publish a new GitHub release after all eight packages pass'
         type: boolean
         default: false
-
 permissions:
   contents: read
-
 concurrency:
   group: ccloud-${{ github.workflow }}-${{ inputs.version }}
   cancel-in-progress: false
 
 jobs:
   prepare:
-    name: Prepare release
     runs-on: ubuntu-24.04
-
     outputs:
       version: ${{ steps.validate.outputs.version }}
-
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
-
-      - name: Validate version
+      - name: Validate version before allocating build runners
         id: validate
         env:
           REQUESTED: ${{ inputs.version }}
         run: python3 scripts/version.py --check -- "$REQUESTED"
-
       - name: Protect existing tags
-        if: ${{ inputs.publish }}
+        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.validate.outputs.version }}
         run: |
-          set -euo pipefail
-
-          TAG="v$VERSION"
-
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
-            echo "::error::Tag $TAG already exists. Select another version."
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" >/dev/null 2>&1; then
+            echo "::error::This tag exists. Enter a new version."
             exit 1
           fi
 
   build:
     name: ${{ matrix.name }} • ${{ needs.prepare.outputs.version }}
     needs: prepare
-
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: Windows-x64
-            os: windows-2022
-
-          - name: Linux-x64
-            os: ubuntu-24.04
-
-          - name: macOS-Universal
-            os: macos-15
-
+          - { name: Windows-x64, os: windows-2022 }
+          - { name: Linux-x64, os: ubuntu-24.04 }
+          - { name: macOS-Universal, os: macos-15 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       CARGO_PROFILE_RELEASE_LTO: 'false'
@@ -92,120 +62,60 @@ jobs:
       CARGO_PROFILE_RELEASE_OPT_LEVEL: '2'
       CARGO_TERM_COLOR: always
       MACOSX_DEPLOYMENT_TARGET: '11.0'
-      CCLOUD_DOWNLOAD_TEST: '1'
-
+      CCLOUD_DOWNLOAD_TEST: "1"
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-
-      - name: Rust cache
-        uses: Swatinem/rust-cache@v2
-
+      - uses: Swatinem/rust-cache@v2
       - name: Stamp application and package versions
         shell: bash
         run: python scripts/version.py "$VERSION"
-
       - name: Linux prerequisites
         if: runner.os == 'Linux'
-        shell: bash
         run: |
-          set -euo pipefail
-
           sudo apt-get update
-
-          sudo apt-get install -y --no-install-recommends \
-            libx11-dev \
-            libxkbcommon-dev \
-            libxkbcommon-x11-dev \
-            libwayland-dev \
-            libgl1-mesa-dev \
-            libxcb-shape0-dev \
-            libxcb-xfixes0-dev \
-            imagemagick \
-            squashfs-tools \
-            libmpv2 \
-            ffmpeg
-
-          ffmpeg -loglevel error \
-            -f lavfi -i testsrc2=size=320x180:rate=24 \
-            -t 9 -c:v libx264 -pix_fmt yuv420p \
-            "$RUNNER_TEMP/movie.mp4"
-
-          ffmpeg -loglevel error \
-            -f lavfi -i color=black:s=640x360:r=24 \
-            -t 15 -pix_fmt yuv420p -c:v libx264 \
-            "$RUNNER_TEMP/color.mp4"
-
-          printf '1\n00:00:00,000 --> 00:00:14,000\nCCloud subtitle test\n' \
-            > "$RUNNER_TEMP/color.srt"
-
+          sudo apt-get install -y --no-install-recommends libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libxcb-shape0-dev libxcb-xfixes0-dev imagemagick squashfs-tools libmpv2 ffmpeg
+          ffmpeg -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 -t 9 -c:v libx264 -pix_fmt yuv420p "$RUNNER_TEMP/movie.mp4"
+          ffmpeg -loglevel error -f lavfi -i color=black:s=640x360:r=24 -t 15 -pix_fmt yuv420p -c:v libx264 "$RUNNER_TEMP/color.mp4"
+          printf '1\n00:00:00,000 --> 00:00:14,000\nCCloud subtitle test\n' > "$RUNNER_TEMP/color.srt"
           echo "CCLOUD_SUBTITLE_TEST_FILE=$RUNNER_TEMP/color.mp4" >> "$GITHUB_ENV"
           echo "CCLOUD_PLAYER_TEST_FILE=$RUNNER_TEMP/movie.mp4" >> "$GITHUB_ENV"
-
       - name: Windows installer tools and resource compiler
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           if (!(Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')) {
             choco install nsis -y --no-progress
-            if ($LASTEXITCODE -ne 0) {
-              exit $LASTEXITCODE
-            }
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-
-          $rc = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\rc.exe' |
-            Sort-Object FullName -Descending |
-            Select-Object -First 1
-
-          if (!$rc) {
-            throw 'Windows SDK resource compiler missing'
-          }
-
-          $rc.Directory.FullName |
-            Out-File $env:GITHUB_PATH -Encoding utf8 -Append
-
-          'C:\Program Files\7-Zip' |
-            Out-File $env:GITHUB_PATH -Encoding utf8 -Append
-
+          $rc = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\rc.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$rc) { throw 'Windows SDK resource compiler missing' }
+          $rc.Directory.FullName | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
+          'C:\Program Files\7-Zip' | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Format and tests
-        shell: bash
         run: |
           cargo fmt --all -- --check
           cargo test --locked
-
+        shell: bash
       - name: Build Windows or Linux
         if: runner.os != 'macOS'
-        shell: bash
         run: cargo build --locked --release
-
       - name: Build both macOS slices
         if: runner.os == 'macOS'
-        shell: bash
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
-
           cargo build --release --locked --target aarch64-apple-darwin
-
           cargo build --release --locked --target x86_64-apple-darwin
-
       - name: Package native app and media engine
-        shell: bash
         run: python scripts/package.py
-
-      - name: Upload platform artifacts
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: CCloud-${{ env.VERSION }}-${{ matrix.name }}
           path: dist/*
@@ -213,56 +123,28 @@ jobs:
           if-no-files-found: error
 
   assemble:
-    name: Assemble release
-    needs:
-      - prepare
-      - build
-
+    needs: [prepare, build]
     runs-on: ubuntu-24.04
-
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
-
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
-
-      - name: Download platform artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           pattern: CCloud-*
           path: dist
           merge-multiple: true
-
-      - name: Verify packages and archive source
-        shell: bash
+      - name: Verify the eight files and archive the versioned source
         run: |
-          set -euo pipefail
-
           python3 scripts/version.py "$VERSION"
-
           python3 scripts/verify.py dist
-
           git add -u
-
-          git archive \
-            --format=zip \
-            --prefix="CCloud-$VERSION/" \
-            -o "dist/CCloud-$VERSION-source.zip" \
-            "$(git write-tree)"
-
-          (
-            cd dist
-            sha256sum ./* > SHA256SUMS.txt
-          )
-
-          echo "CCloud $VERSION • 8 verified packages + source + SHA-256" \
-            >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload complete release
-        uses: actions/upload-artifact@v4
+          git archive --format=zip --prefix="CCloud-$VERSION/" -o "dist/CCloud-$VERSION-source.zip" "$(git write-tree)"
+          (cd dist && sha256sum ./* > SHA256SUMS.txt)
+          echo "CCloud $VERSION • 8 verified packages + source + SHA-256" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
         with:
           name: Release-${{ env.VERSION }}
           path: dist/*
@@ -270,35 +152,21 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish GitHub release
-    needs:
-      - prepare
-      - assemble
-
-    if: ${{ inputs.publish }}
-
+    needs: [prepare, assemble]
+    if: inputs.publish
     runs-on: ubuntu-24.04
-
     permissions:
       contents: write
-
     steps:
-      - name: Download complete release
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: Release-${{ needs.prepare.outputs.version }}
           path: release
-
-      - name: Create GitHub release
+      - name: Create a new release on the selected commit
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
-        shell: bash
         run: |
-          set -euo pipefail
-
-          gh release create "v$VERSION" release/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
+          gh release create "v$VERSION" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "CCloud $VERSION • by Hossein Pira" \
             --notes "Windows x64, Linux x64 and macOS Universal. Includes portable editions, source and SHA-256 checksums. Windows is unsigned. macOS is ad-hoc signed and not notarized."
