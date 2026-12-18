@@ -1,4 +1,4 @@
-use crate::{api, model::valid_url};
+use crate::model::valid_url;
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions};
 use std::{
     collections::{HashMap, VecDeque},
@@ -22,7 +22,7 @@ pub struct Images {
     client: reqwest::blocking::Client,
 }
 impl Images {
-    pub fn new() -> Self {
+    pub fn new(client: reqwest::blocking::Client) -> Self {
         let (tx, rx) = mpsc::channel();
         Self {
             map: HashMap::new(),
@@ -31,7 +31,7 @@ impl Images {
             tx,
             rx,
             order: VecDeque::new(),
-            client: api::http(),
+            client,
         }
     }
     pub fn texture(&mut self, url: &str) -> Option<TextureHandle> {

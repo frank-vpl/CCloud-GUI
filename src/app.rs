@@ -10,9 +10,9 @@ use crate::{
 };
 use eframe::egui::{self, *};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     path::PathBuf,
-    sync::mpsc,
+    sync::{mpsc, Arc},
     time::{Duration, Instant},
 };
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,11 +41,10 @@ enum Target {
 }
 struct Detail {
     media: Media,
-    seasons: Vec<Season>,
+    seasons: Arc<[Season]>,
     season: usize,
     return_page: Page,
-    loading: bool,
-    error: Option<String>,
+    expanded: Option<usize>,
 }
 struct Playing {
     queue: Vec<PlayItem>,
@@ -65,7 +64,8 @@ pub struct App {
     downloads: Downloads,
     tx: mpsc::Sender<ApiResponse>,
     rx: mpsc::Receiver<ApiResponse>,
-    pending: HashMap<Target, u64>,
+    pending: HashMap<Target, (u64, Query)>,
+    recent: VecDeque<(Query, Instant, Data)>,
     counter: u64,
     page: Page,
     home_movies: Vec<Media>,
@@ -99,9 +99,8 @@ impl App {
         Self::from_context(&cc.egui_ctx, Library::load(), true)
     }
     fn from_context(ctx: &Context, lib: Library, live: bool) -> Self {
-        install_fonts(ctx);
-        let light = matches!(lib.preferences.theme, Theme::Light);
-        style(ctx, palette(light), light);
+        install_appearance(ctx);
+        let light = apply_theme(ctx, lib.preferences.theme);
         let raw = image::load_from_memory(include_bytes!("../assets/logo.png"))
             .unwrap()
             .thumbnail(128, 128)
@@ -118,12 +117,13 @@ impl App {
         let api = Api::new(&lib.preferences);
         let mut s = Self {
             lib,
+            images: Images::new(api.client.clone()),
             api,
-            images: Images::new(),
             downloads: Downloads::new(),
             tx,
             rx,
             pending: HashMap::new(),
+            recent: VecDeque::new(),
             counter: 0,
             page: Page::Home,
             home_movies: Vec::new(),
@@ -177,9 +177,22 @@ impl App {
         }
     }
     fn req(&mut self, t: Target, q: Query, ctx: &Context) {
-        self.counter = self.counter.wrapping_add(1);
-        self.pending.insert(t, self.counter);
         self.errors.remove(&t);
+        self.pending.remove(&t);
+        // Keep only short-lived, successful responses from this connection.
+        self.recent
+            .retain(|(_, time, _)| time.elapsed() < Duration::from_secs(120));
+        if let Some((_, _, data)) = self.recent.iter().find(|(query, _, _)| *query == q) {
+            self.accept(t, &q, Ok(data.clone()));
+            return;
+        }
+        // Home and the full catalog can ask for the same page simultaneously.
+        if let Some((id, _)) = self.pending.values().find(|(_, query)| *query == q) {
+            self.pending.insert(t, (*id, q));
+            return;
+        }
+        self.counter = self.counter.wrapping_add(1);
+        self.pending.insert(t, (self.counter, q.clone()));
         self.api
             .request(self.counter, q, self.tx.clone(), ctx.clone());
     }
@@ -275,71 +288,98 @@ impl App {
             _ => {}
         }
     }
-    fn poll(&mut self, ctx: &Context) {
-        while let Ok(r) = self.rx.try_recv() {
-            let target = self
-                .pending
-                .iter()
-                .find_map(|(t, &id)| (id == r.id).then_some(*t));
-            let Some(t) = target else {
-                continue;
-            };
-            self.pending.remove(&t);
-            match r.result {
-                Ok(Data::Media(mut media)) => {
-                    let hint = match r.query {
-                        Query::Movies { .. } => "movie",
-                        Query::Series { .. } => "serie",
-                        _ => "",
-                    };
-                    for m in &mut media {
-                        if m.kind.is_empty() {
-                            m.kind = hint.into();
-                        }
+    fn accept(&mut self, t: Target, query: &Query, result: Result<Data, String>) {
+        match result {
+            Ok(Data::Media(mut media)) => {
+                let hint = match query {
+                    Query::Movies { .. } => "movie",
+                    Query::Series { .. } => "serie",
+                    _ => "",
+                };
+                for m in &mut media {
+                    if m.kind.is_empty() {
+                        m.kind = hint.into();
                     }
-                    media.retain(|m| {
-                        m.id > 0
-                            && !m.title.trim().is_empty()
-                            && matches!(m.kind.as_str(), "movie" | "serie" | "series")
-                    });
-                    match t {
-                        Target::HomeMovie => self.home_movies = media,
-                        Target::HomeSeries => self.home_series = media,
-                        Target::List => {
-                            let empty = media.is_empty();
-                            let before = self.items.len();
-                            for m in media {
-                                if !self.items.iter().any(|x| x.key() == m.key()) {
-                                    self.items.push(m);
-                                }
+                }
+                media.retain(|m| {
+                    m.id > 0
+                        && !m.title.trim().is_empty()
+                        && matches!(m.kind.as_str(), "movie" | "serie" | "series")
+                });
+                match t {
+                    Target::HomeMovie => self.home_movies = media,
+                    Target::HomeSeries => self.home_series = media,
+                    Target::List => {
+                        let empty = media.is_empty();
+                        let before = self.items.len();
+                        for m in media {
+                            if !self.items.iter().any(|x| x.id == m.id && x.kind == m.kind) {
+                                self.items.push(m);
                             }
-                            self.has_more = !empty
-                                && self.items.len() > before
-                                && !matches!(r.query, Query::Search(_));
                         }
-                        _ => {}
+                        self.has_more = !empty
+                            && self.items.len() > before
+                            && !matches!(query, Query::Search(_));
                     }
-                }
-                Ok(Data::Countries(c)) => self.countries = c,
-                Ok(Data::Genres(g)) => self.genres = g,
-                Ok(Data::Seasons(s)) => {
-                    if let Some(d) = &mut self.detail {
-                        d.seasons = s;
-                        d.loading = false;
-                        d.error = None;
-                    }
-                }
-                Ok(Data::Update(v)) => self.release = v,
-                Err(e) => {
-                    if t == Target::Seasons {
-                        if let Some(d) = &mut self.detail {
-                            d.loading = false;
-                            d.error = Some(e.clone());
-                        }
-                    }
-                    self.errors.insert(t, e);
+                    _ => {}
                 }
             }
+            Ok(Data::Countries(c)) => self.countries = c,
+            Ok(Data::Genres(g)) => self.genres = g,
+            Ok(Data::Seasons(seasons)) => {
+                if let Some(d) = &mut self.detail {
+                    if *query == Query::Seasons(d.media.id) && d.media.series() {
+                        d.season = seasons
+                            .iter()
+                            .position(|season| !season.episodes.is_empty())
+                            .unwrap_or_default();
+                        d.seasons = seasons.into();
+                        d.expanded = None;
+                    }
+                }
+            }
+            Ok(Data::Update(v)) => self.release = v,
+            Err(e) => {
+                self.errors.insert(t, e);
+            }
+        }
+    }
+    fn poll(&mut self, ctx: &Context) {
+        while let Ok(r) = self.rx.try_recv() {
+            let mut targets = Vec::new();
+            self.pending.retain(|target, (id, _)| {
+                if *id == r.id {
+                    targets.push(*target);
+                    false
+                } else {
+                    true
+                }
+            });
+            let Some(first) = targets.pop() else {
+                continue;
+            };
+            if let Ok(data) = &r.result {
+                let cacheable = match (&r.query, data) {
+                    (Query::Seasons(_), Data::Seasons(s)) => {
+                        s.iter().any(|season| !season.episodes.is_empty())
+                    }
+                    (
+                        Query::Movies { page: 0, .. } | Query::Series { page: 0, .. },
+                        Data::Media(m),
+                    ) => !m.is_empty(),
+                    _ => false,
+                };
+                if cacheable {
+                    self.recent.retain(|(query, _, _)| *query != r.query);
+                    self.recent
+                        .push_front((r.query.clone(), Instant::now(), data.clone()));
+                    self.recent.truncate(10);
+                }
+            }
+            for target in targets {
+                self.accept(target, &r.query, r.result.clone());
+            }
+            self.accept(first, &r.query, r.result);
         }
         self.images.tick(ctx);
         let finished = self.downloads.tick(ctx);
@@ -744,13 +784,14 @@ impl App {
         };
         let series = m.series();
         let id = m.id;
+        self.pending.remove(&Target::Seasons);
+        self.errors.remove(&Target::Seasons);
         self.detail = Some(Detail {
             media: m,
-            seasons: Vec::new(),
+            seasons: Arc::default(),
             season: 0,
             return_page: back,
-            loading: series,
-            error: None,
+            expanded: None,
         });
         self.page = Page::Detail;
         if series {
@@ -870,6 +911,43 @@ impl App {
         );
         res.on_hover_text(visual(&m.title));
     }
+    fn loading_grid(&self, ui: &mut Ui, rows: usize) {
+        let p = self.p();
+        let gap = 16.;
+        let n = ((ui.available_width() + gap) / 187.).floor().clamp(2., 8.) as usize;
+        let w = (ui.available_width() - gap * (n - 1) as f32) / n as f32;
+        for row in 0..rows {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for col in 0..n {
+                    let (r, _) = ui.allocate_exact_size(vec2(w, w * 1.44 + 67.), Sense::hover());
+                    if !ui.is_rect_visible(r) {
+                        continue;
+                    }
+                    let phase = ui.input(|i| i.time as f32) * 3. - (row + col) as f32 * 0.52;
+                    let shade = p.surface.lerp_to_gamma(p.raised, 0.46 + 0.38 * phase.sin());
+                    ui.painter().rect_filled(
+                        Rect::from_min_size(r.min, vec2(w, w * 1.44)),
+                        12,
+                        shade,
+                    );
+                    for (dy, len) in [(50., 0.80), (26., 0.52)] {
+                        let x = if self.lib.preferences.persian {
+                            r.right() - w * len
+                        } else {
+                            r.left()
+                        };
+                        ui.painter().rect_filled(
+                            Rect::from_min_size(pos2(x, r.bottom() - dy), vec2(w * len, 12.)),
+                            5,
+                            shade,
+                        );
+                    }
+                }
+            });
+        }
+        ui.ctx().request_repaint_after(Duration::from_millis(48));
+    }
     fn grid(&mut self, ui: &mut Ui, items: &[Media], ctx: &Context) {
         let gap = 16.;
         let n = ((ui.available_width() + gap) / (171. + gap))
@@ -912,7 +990,17 @@ impl App {
         });
         ui.add_space(2.);
         let n = ((ui.available_width() + 16.) / 187.).floor().clamp(2., 8.) as usize;
-        self.grid(ui, &items[..n.min(items.len())], ctx);
+        if items.is_empty()
+            && self.busy(if page == Page::Series {
+                Target::HomeSeries
+            } else {
+                Target::HomeMovie
+            })
+        {
+            self.loading_grid(ui, 1);
+        } else {
+            self.grid(ui, &items[..n.min(items.len())], ctx);
+        }
     }
     fn spotlight(&mut self, ui: &mut Ui, ctx: &Context, m: &Media, detail: bool, total: usize) {
         let fa = self.lib.preferences.persian;
@@ -1276,8 +1364,8 @@ impl App {
             }
             ui.add_space(14.);
         }
-        let movies = self.home_movies.clone();
-        let series = self.home_series.clone();
+        let movies = self.home_movies[..self.home_movies.len().min(8)].to_vec();
+        let series = self.home_series[..self.home_series.len().min(8)].to_vec();
         self.section(
             ui,
             self.tr("تازه‌ترین فیلم‌ها", "Latest movies"),
@@ -1336,6 +1424,10 @@ impl App {
                 }
             }
             if button(ui, self.tr("بازخوانی", "Refresh"), p, false).clicked() {
+                self.current_page = 0;
+                if let Some(q) = self.query() {
+                    self.recent.retain(|(query, _, _)| *query != q);
+                }
                 self.refresh_list(ctx);
             }
         });
@@ -1353,12 +1445,17 @@ impl App {
         if page == Page::Countries && self.country.is_none() {
             return;
         }
-        let items = self.items.clone();
+        let items = std::mem::take(&mut self.items);
         if !items.is_empty() {
             self.grid(ui, &items, ctx);
+        } else if self.busy(Target::List) {
+            self.loading_grid(ui, 2);
         }
+        self.items = items;
         self.error(ui, Target::List, ctx);
-        if items.is_empty() && !self.busy(Target::List) && !self.errors.contains_key(&Target::List)
+        if self.items.is_empty()
+            && !self.busy(Target::List)
+            && !self.errors.contains_key(&Target::List)
         {
             label(
                 ui,
@@ -1375,7 +1472,7 @@ impl App {
             );
         }
         if self.has_more
-            && !items.is_empty()
+            && !self.items.is_empty()
             && self.page == page
             && page != Page::Search
             && !self.busy(Target::List)
@@ -1486,17 +1583,17 @@ impl App {
     fn episode_queue(
         m: &Media,
         seasons: &[Season],
-        selected: i64,
+        selected: (usize, usize),
         index: usize,
     ) -> (Vec<PlayItem>, usize) {
         let mut queue = Vec::new();
         let mut at = 0;
-        for season in seasons {
-            for e in &season.episodes {
+        for (si, season) in seasons.iter().enumerate() {
+            for (ei, e) in season.episodes.iter().enumerate() {
                 let Some(first) = e.sources.iter().position(Source::valid) else {
                     continue;
                 };
-                if e.id == selected {
+                if (si, ei) == selected {
                     at = queue.len();
                 }
                 queue.push(PlayItem {
@@ -1504,7 +1601,7 @@ impl App {
                     title: format!("{} · {} · {}", m.title, season.title, e.title),
                     media: Some(m.clone()),
                     sources: e.sources.clone(),
-                    source_index: if e.id == selected { index } else { first },
+                    source_index: if (si, ei) == selected { index } else { first },
                     local: None,
                 });
             }
@@ -1713,6 +1810,295 @@ impl App {
         });
         play
     }
+    fn episode_browser(
+        &mut self,
+        ui: &mut Ui,
+        ctx: &Context,
+        m: &Media,
+        seasons: &[Season],
+        mut selected: usize,
+    ) {
+        let fa = self.lib.preferences.persian;
+        let p = self.p();
+        let mut expanded = self.detail.as_ref().and_then(|d| d.expanded);
+        let mut refresh = false;
+        ui.horizontal(|ui| {
+            ui.label(display(
+                self.tr("فصل‌ها و قسمت‌ها", "Seasons & episodes"),
+                22.,
+                p.text,
+            ));
+            if !self.busy(Target::Seasons) && !self.errors.contains_key(&Target::Seasons) {
+                ui.with_layout(opposite(fa), |ui| {
+                    refresh = button(ui, self.tr("بازخوانی", "Refresh"), p, false).clicked();
+                });
+            }
+        });
+        if refresh {
+            let query = Query::Seasons(m.id);
+            self.recent.retain(|(q, _, _)| *q != query);
+            self.req(Target::Seasons, query, ctx);
+        }
+        self.error(ui, Target::Seasons, ctx);
+        if seasons.is_empty() {
+            if self.busy(Target::Seasons) {
+                for i in 0..3 {
+                    let (r, _) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 80.), Sense::hover());
+                    let pulse =
+                        0.4 + 0.3 * (ui.input(|x| x.time as f32) * 3. - i as f32 * 0.6).sin();
+                    ui.painter()
+                        .rect_filled(r, 14, p.surface.lerp_to_gamma(p.raised, pulse));
+                }
+                ctx.request_repaint_after(Duration::from_millis(48));
+            } else if !self.errors.contains_key(&Target::Seasons) {
+                label(
+                    ui,
+                    self.tr(
+                        "هنوز فصلی برای این سریال ثبت نشده است.",
+                        "No seasons have been published yet.",
+                    ),
+                    16.,
+                    p.muted,
+                );
+            }
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            for (i, s) in seasons.iter().enumerate() {
+                let name = if s.title.trim().is_empty() {
+                    format!("{} {}", self.tr("فصل", "Season"), i + 1)
+                } else {
+                    s.title.clone()
+                };
+                if button(ui, &name, p, selected == i).clicked() {
+                    selected = i;
+                    expanded = None;
+                }
+            }
+        });
+        let Some(season) = seasons.get(selected) else {
+            return;
+        };
+        if season.episodes.is_empty() {
+            label(
+                ui,
+                self.tr(
+                    "این فصل فعلاً قسمتی ندارد.",
+                    "No episodes yet for this season.",
+                ),
+                15.,
+                p.muted,
+            );
+        }
+        for (i, e) in season.episodes.iter().enumerate() {
+            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 98.), Sense::hover());
+            let open = expanded == Some(i);
+            if !open && !ui.is_rect_visible(r) {
+                continue;
+            }
+            let key = ui.id().with(("episode", m.id, selected, i));
+            let x = |offset: f32| {
+                if fa {
+                    r.right() - offset
+                } else {
+                    r.left() + offset
+                }
+            };
+            let region = |start: f32, end: f32, y: f32, h: f32| {
+                Rect::from_center_size(
+                    pos2(x((start + end) / 2.), r.top() + y),
+                    vec2(end - start, h),
+                )
+            };
+            let compact = r.width() < 670.;
+            let thumb = if compact { 84. } else { 125. };
+            let thumb_r = region(12., 12. + thumb, 49., 72.);
+            let actions = region(
+                r.width() - if compact { 95. } else { 140. },
+                r.width() - 12.,
+                49.,
+                40.,
+            );
+            let last = if fa {
+                r.right() - actions.right() - 14.
+            } else {
+                actions.left() - r.left() - 14.
+            };
+            let main = region(0., last + 6., 49., 98.);
+            let first = e.sources.iter().position(Source::valid);
+            let press = ui.interact(
+                main,
+                key.with("play"),
+                if first.is_some() {
+                    Sense::click()
+                } else {
+                    Sense::hover()
+                },
+            );
+            let more = ui
+                .interact(actions, key.with("options"), Sense::click())
+                .on_hover_cursor(CursorIcon::PointingHand);
+            let hover = press.hovered() && first.is_some();
+            let paint = ui.painter().clone();
+            paint.rect_filled(r, 16, if hover { p.raised } else { p.surface });
+            paint.rect_stroke(
+                r,
+                16,
+                Stroke::new(1.0_f32, if open { p.accent } else { p.line }),
+                StrokeKind::Inside,
+            );
+            let preview = e
+                .image
+                .as_deref()
+                .filter(|url| valid_url(url))
+                .unwrap_or_else(|| m.backdrop());
+            let tex = self.images.texture(preview);
+            picture(ui, thumb_r, tex.as_ref(), p, 10);
+            if first.is_some() {
+                paint.rect_filled(thumb_r, 10, Color32::from_black_alpha(72));
+                paint.circle_filled(
+                    thumb_r.center(),
+                    18.,
+                    if hover {
+                        p.accent
+                    } else {
+                        Color32::from_black_alpha(177)
+                    },
+                );
+                icon(
+                    &paint,
+                    thumb_r.center(),
+                    21.,
+                    if hover { p.on_accent } else { Color32::WHITE },
+                    Icon::Play,
+                );
+                let resume_key = format!("{}:episode:{}", m.key(), e.id);
+                if let Some(resume) = self
+                    .lib
+                    .history
+                    .iter()
+                    .find(|h| h.item.key == resume_key && h.duration > 0.)
+                {
+                    let mut line = thumb_r.shrink(5.);
+                    line.min.y = line.max.y - 3.;
+                    paint.rect_filled(line, 2, Color32::from_white_alpha(110));
+                    line.max.x = line.left()
+                        + line.width() * (resume.seconds / resume.duration).clamp(0., 1.) as f32;
+                    paint.rect_filled(line, 2, p.accent);
+                }
+            }
+            let title = if e.title.trim().is_empty() {
+                format!("{} {}", self.tr("قسمت", "Episode"), i + 1)
+            } else {
+                e.title.clone()
+            };
+            let start = thumb + 28.;
+            paint_line(
+                &paint,
+                region(start, last, 33., 35.),
+                &title,
+                19.,
+                true,
+                p.text,
+                edge(fa),
+            );
+            let mut tags = Vec::new();
+            if let Some(time) = e.duration.as_deref().filter(|v| !v.trim().is_empty()) {
+                tags.push(time.to_string());
+            }
+            for src in e.sources.iter().filter(|s| s.valid()) {
+                let quality = if src.quality.is_empty() {
+                    src.label()
+                } else if src.quality.chars().all(|c| c.is_ascii_digit()) {
+                    format!("{}p", src.quality)
+                } else {
+                    src.quality.clone()
+                };
+                if !tags.contains(&quality) {
+                    tags.push(quality);
+                }
+            }
+            if tags.is_empty() {
+                tags.push(
+                    self.tr("منبع پخش موجود نیست", "No streams available")
+                        .into(),
+                );
+            }
+            paint_line(
+                &paint,
+                region(start, last, 66., 27.),
+                &tags.join("   ·   "),
+                14.,
+                false,
+                p.muted,
+                edge(fa),
+            );
+            paint.rect_filled(
+                actions,
+                12,
+                if open || more.hovered() {
+                    p.accent
+                } else {
+                    p.raised
+                },
+            );
+            let option = if open {
+                self.tr("بستن", "Close")
+            } else if compact {
+                self.tr("گزینه‌ها", "Options")
+            } else {
+                self.tr("کیفیت و دانلود", "All sources")
+            };
+            paint_line(
+                &paint,
+                actions.shrink(4.),
+                option,
+                14.,
+                true,
+                if open || more.hovered() {
+                    p.on_accent
+                } else {
+                    p.accent
+                },
+                Align2::CENTER_CENTER,
+            );
+            if more.clicked() {
+                expanded = if open { None } else { Some(i) };
+            }
+            let mut play = None;
+            if let Some(index) = first {
+                if press
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                    .on_hover_text(visual(self.tr("پخش قسمت", "Play episode")))
+                    .clicked()
+                {
+                    play = Some(index);
+                }
+            }
+            if expanded == Some(i) {
+                ui.push_id(key, |ui| {
+                    if !e.description.trim().is_empty() {
+                        paragraph(ui, &e.description, 15., p.muted, fa);
+                    }
+                    for (idx, src) in e.sources.iter().enumerate() {
+                        if self.source_row(ui, src, &format!("{} - {title}", m.title), ctx) {
+                            play = Some(idx);
+                        }
+                    }
+                });
+            }
+            if let Some(index) = play {
+                let (queue, at) = Self::episode_queue(m, seasons, (selected, i), index);
+                self.launch(queue, at, ctx);
+                break;
+            }
+        }
+        if let Some(d) = &mut self.detail {
+            d.season = selected;
+            d.expanded = expanded;
+        }
+    }
     fn detail_view(&mut self, ui: &mut Ui, ctx: &Context) {
         let Some(d) = &self.detail else {
             self.page = Page::Home;
@@ -1720,7 +2106,7 @@ impl App {
         };
         let m = d.media.clone();
         let seasons = d.seasons.clone();
-        let mut season = d.season;
+        let season = d.season;
         let back = d.return_page;
         let p = self.p();
         if button(ui, self.tr("بازگشت", "← Back"), p, false).clicked() {
@@ -1730,6 +2116,13 @@ impl App {
         self.spotlight(ui, ctx, &m, true, 1);
         ui.add_space(14.);
         let fa = self.lib.preferences.persian;
+        if m.series() {
+            self.episode_browser(ui, ctx, &m, &seasons, season);
+            if self.page != Page::Detail {
+                return;
+            }
+            ui.add_space(12.);
+        }
         let info = m
             .countries
             .iter()
@@ -1759,68 +2152,7 @@ impl App {
             });
             ui.add_space(12.);
         }
-        if m.series() {
-            ui.label(rich(self.tr("فصل‌ها و قسمت‌ها", "Seasons & episodes"), 23., p.text).strong());
-            self.error(ui, Target::Seasons, ctx);
-            if !seasons.is_empty() {
-                ui.horizontal_wrapped(|ui| {
-                    for (i, s) in seasons.iter().enumerate() {
-                        if button(ui, &s.title, p, i == season).clicked() {
-                            season = i;
-                        }
-                    }
-                });
-                if let Some(d) = &mut self.detail {
-                    d.season = season;
-                }
-                if let Some(s) = seasons.get(season) {
-                    for e in &s.episodes {
-                        panel(p).show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                let url = e.image.as_deref().unwrap_or("");
-                                let t = self.images.texture(url);
-                                let (r, _) =
-                                    ui.allocate_exact_size(vec2(130., 75.), Sense::hover());
-                                picture(ui, r, t.as_ref(), p, 9);
-                                ui.with_layout(direction(fa), |ui| {
-                                    ui.label(rich(&e.title, 19., p.text).strong());
-                                    if let Some(d) = &e.duration {
-                                        label(ui, d, 13., p.muted);
-                                    }
-                                    if !e.description.is_empty() {
-                                        let d: String = e.description.chars().take(150).collect();
-                                        paragraph(ui, &d, 14., p.muted, fa);
-                                    }
-                                });
-                            });
-                            for (idx, src) in e.sources.iter().enumerate() {
-                                if self.source_row(
-                                    ui,
-                                    src,
-                                    &format!("{} - {}", m.title, e.title),
-                                    ctx,
-                                ) {
-                                    let (q, at) = Self::episode_queue(&m, &seasons, e.id, idx);
-                                    self.launch(q, at, ctx);
-                                }
-                            }
-                            if e.sources.is_empty() {
-                                label(
-                                    ui,
-                                    self.tr("منبع پخش موجود نیست", "No streams available"),
-                                    14.,
-                                    p.muted,
-                                );
-                            }
-                        });
-                        ui.add_space(5.);
-                        if self.page == Page::Player {
-                            return;
-                        }
-                    }
-                }
-            }
-        } else {
+        if !m.series() {
             ui.label(rich(self.tr("کیفیت‌های موجود", "Available sources"), 23., p.text).strong());
             for (i, src) in m.sources.iter().enumerate() {
                 if self.source_row(ui, src, &m.title, ctx) {
@@ -2273,6 +2605,11 @@ impl App {
                     || valid_url(self.lib.preferences.api_root.trim())
                 {
                     self.api = Api::new(&self.lib.preferences);
+                    self.pending.clear();
+                    self.errors.clear();
+                    self.recent.clear();
+                    self.detail = None;
+                    self.items.clear();
                     self.home_movies.clear();
                     self.home_series.clear();
                     self.country = None;
@@ -2289,7 +2626,7 @@ impl App {
             }
         });
         panel(p).show(ui, |ui| {
-            ui.label(display("CCloud 2.2   ·   by Hossein Pira", 22., p.text));
+            ui.label(display("CCloud 2.2.1   ·   by Hossein Pira", 22., p.text));
             label(ui, "Rust · egui · libmpv · MIT", 15., p.accent);
             label(
                 ui,
@@ -2512,15 +2849,7 @@ fn bytes_text(n: u64) -> String {
 }
 impl App {
     fn draw(&mut self, ctx: &Context) {
-        let light = match self.lib.preferences.theme {
-            Theme::Light => true,
-            Theme::Dark => false,
-            Theme::System => ctx.system_theme() == Some(egui::Theme::Light),
-        };
-        if light != self.light {
-            self.light = light;
-            style(ctx, self.p(), light);
-        }
+        self.light = apply_theme(ctx, self.lib.preferences.theme);
         self.poll(ctx);
         let p = self.p();
         let fullscreen = self.playing.as_ref().is_some_and(|pl| pl.fullscreen);
@@ -2661,6 +2990,153 @@ impl App {
 mod tests {
     use super::*;
     #[test]
+    fn first_frame_uses_saved_palette_and_bundled_fonts() {
+        use egui::Theme as Native;
+        for (setting, system, want) in [
+            (Theme::Dark, Native::Light, Native::Dark),
+            (Theme::Light, Native::Dark, Native::Light),
+            (Theme::System, Native::Light, Native::Light),
+            (Theme::System, Native::Dark, Native::Dark),
+        ] {
+            let ctx = Context::default();
+            let mut lib = Library::default();
+            lib.preferences.theme = setting;
+            let mut app = App::from_context(&ctx, lib, false);
+            let input = RawInput {
+                system_theme: Some(system),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                app.draw(ctx);
+                assert_eq!(ctx.theme(), want);
+                let style = ctx.style();
+                assert_eq!(style.visuals.panel_fill, palette(want == Native::Light).bg);
+                assert_eq!(style.spacing.button_padding, vec2(13., 9.));
+                assert_eq!(style.text_styles[&TextStyle::Body], font(15., false));
+                ctx.fonts(|fonts| {
+                    for (bold, name) in [(false, "Vazirmatn"), (true, "VazirBold")] {
+                        let id = font(18., bold);
+                        assert_eq!(
+                            fonts.lock().fonts.definitions().families[&id.family][0],
+                            name
+                        );
+                        assert!(fonts.has_glyphs(&id, "فیلم"));
+                    }
+                });
+            });
+        }
+    }
+    #[test]
+    fn catalog_shares_pending_pages_and_hits_the_cache() {
+        let ctx = Context::default();
+        let mut app = App::from_context(&ctx, Library::default(), false);
+        let query = Query::Series {
+            page: 0,
+            genre: 0,
+            sort: Sort::Latest,
+        };
+        app.pending.insert(Target::HomeSeries, (12, query.clone()));
+        app.navigate(Page::Series, &ctx);
+        assert_eq!(app.pending[&Target::List].0, 12);
+        let m = Media {
+            id: 76,
+            title: "First series".into(),
+            kind: "serie".into(),
+            ..Default::default()
+        };
+        app.tx
+            .send(ApiResponse {
+                id: 12,
+                query,
+                result: Ok(Data::Media(vec![m.clone()])),
+            })
+            .unwrap();
+        app.poll(&ctx);
+        assert_eq!((app.items.len(), app.home_series.len()), (1, 1));
+        app.navigate(Page::Favorites, &ctx);
+        app.navigate(Page::Series, &ctx);
+        assert_eq!(app.items[0].id, 76);
+        assert!(!app.busy(Target::List));
+        app.recent.push_front((
+            Query::Seasons(76),
+            Instant::now(),
+            Data::Seasons(vec![
+                Season::default(),
+                Season {
+                    id: 8,
+                    episodes: vec![Episode {
+                        id: 100,
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+            ]),
+        ));
+        app.open_detail(m, &ctx);
+        assert_eq!(app.detail.as_ref().unwrap().season, 1);
+        assert!(!app.busy(Target::Seasons));
+        assert_eq!(app.counter, 0, "cache hits must not spawn network requests");
+    }
+
+    #[test]
+    fn episode_preview_and_queue() {
+        let ctx = Context::default();
+        let mut app = App::from_context(&ctx, Library::default(), false);
+        let root = std::env::var_os("CCLOUD_PREVIEW_DATA").map(PathBuf::from);
+        let mock = Media {
+            id: 1,
+            title: "سریال نمونه".into(),
+            kind: "serie".into(),
+            ..Default::default()
+        };
+        let mut media = mock;
+        if let Some(dir) = &root {
+            let series: Vec<Media> =
+                serde_json::from_slice(&std::fs::read(dir.join("series.json")).unwrap()).unwrap();
+            media = series[0].clone();
+            app.images
+                .seed(&ctx, media.poster(), &dir.join("series-0.jpg"));
+            app.images
+                .seed(&ctx, media.backdrop(), &dir.join("series-0.jpg"));
+        }
+        let seasons:Vec<Season>=serde_json::from_value(serde_json::json!([
+            {"id": 7, "title":"فصل اول","episodes":[
+                {"id":10,"title":"قسمت اول","description":null,"duration":null,"sources":[null,{"quality":"480","url":"https://example.org/a"},{"quality":720,"url":"https://example.org/b"}]},
+                {"id":11,"title":"قسمت دوم","sources":null},
+                {"id":12,"title":"قسمت سوم","sources":[{"quality":"1080","url":"https://example.org/c"}]}
+            ]}
+        ])).unwrap();
+        let (queue, at) = App::episode_queue(&media, &seasons, (0, 0), 1);
+        assert_eq!(queue.len(), 2);
+        assert_eq!(
+            queue[at].location().as_deref(),
+            Some("https://example.org/b")
+        );
+        app.recent.push_back((
+            Query::Seasons(media.id),
+            Instant::now(),
+            Data::Seasons(seasons),
+        ));
+        app.open_detail(media, &ctx);
+        let mut renderer = crate::qa::Renderer::default();
+        for (w, h, open) in [(1440, 1000, None), (860, 720, Some(0))] {
+            app.detail.as_mut().unwrap().expanded = open;
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(w as f32, h as f32))),
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| app.draw(ctx));
+            assert!(!out.shapes.is_empty());
+            if let Some(dir) = &root {
+                renderer
+                    .render(&ctx, out, w, h)
+                    .save(dir.join(format!("episode-{w}.png")))
+                    .unwrap();
+            }
+        }
+    }
+
+    #[test]
     fn headless_screen_smoke() {
         let ctx = Context::default();
         let mut app = App::from_context(&ctx, Library::default(), false);
@@ -2703,11 +3179,10 @@ mod tests {
             if page == Page::Detail {
                 app.detail = Some(Detail {
                     media: mock.clone(),
-                    seasons: Vec::new(),
+                    seasons: Arc::default(),
                     season: 0,
                     return_page: Page::Home,
-                    loading: false,
-                    error: None,
+                    expanded: None,
                 });
             }
             let output = ctx.run(input(), |ctx| app.draw(ctx));

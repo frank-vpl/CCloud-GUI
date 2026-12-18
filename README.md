@@ -12,7 +12,9 @@
 
 **CCloud** یک برنامهٔ بومی دسکتاپ برای مرور فیلم و سریال و پخش فایل یا آدرس مستقیم است. کنترل‌های پخش روی تصویر قرار می‌گیرند و هنگام تماشا محو می‌شوند. برای تغییر رنگ، کلید **C** را بزنید و یک رنگ آماده یا ترکیب دلخواه قرمز، سبز و آبی را انتخاب کنید. اندازه و رنگ برای پخش‌های بعدی ذخیره می‌شوند.
 
-برای ساخت همهٔ نسخه‌ها، محتوای کامل سورس را با پوشهٔ مخفی <code>.github</code> در ریشهٔ مخزن قرار دهید. پس از ورود فایل گردش کار به شاخهٔ پیش‌فرض، در بخش <b>Actions</b> گزینهٔ <b>CCloud • Build all platforms</b> و سپس <b>Run workflow</b> را انتخاب کنید. شمارهٔ نسخه، مثلاً <code>2.2.0</code>، را بنویسید. با خاموش بودن گزینهٔ <code>publish</code> خروجی‌ها فقط در قسمت <b>Artifacts</b> همان اجرا قرار می‌گیرند.
+فونت وزیرمتن و ظاهر انتخابی از اولین نمایش پنجره فعال می‌شوند. در صفحهٔ سریال، روی تصویر هر قسمت بزنید تا پخش شود. برای انتخاب کیفیت یا ذخیرهٔ فایل، «کیفیت و دانلود» را باز کنید. اگر قسمت تازه‌ای منتشر شده، از «بازخوانی» استفاده کنید.
+
+برای ساخت همهٔ نسخه‌ها، محتوای کامل سورس را با پوشهٔ مخفی <code>.github</code> در ریشهٔ مخزن قرار دهید. پس از ورود فایل گردش کار به شاخهٔ پیش‌فرض، در بخش <b>Actions</b> گزینهٔ <b>CCloud • Build all platforms</b> و سپس <b>Run workflow</b> را انتخاب کنید. شمارهٔ نسخه، مثلاً <code>2.2.1</code>، را بنویسید. با خاموش بودن گزینهٔ <code>publish</code> خروجی‌ها فقط در قسمت <b>Artifacts</b> همان اجرا قرار می‌گیرند.
 
 </div>
 
@@ -26,6 +28,15 @@
 <td align="center"><b>جزئیات و انتخاب کیفیت</b><br>Film details and sources</td>
 </tr>
 </table>
+
+<details>
+<summary><strong>فصل‌ها و قسمت‌ها · Series and episodes</strong></summary>
+
+<img src="docs/episodes.png" width="100%" alt="Persian episode list with quick play, resolution choices and an unavailable episode">
+
+A missing episode description no longer prevents a season from opening. The home and browse screens share matching requests. The app keeps up to ten successful first pages or season lists in memory for two minutes. Use **Refresh** to fetch an updated list immediately.
+
+</details>
 
 ## What you can do
 
@@ -42,9 +53,11 @@ The repository includes [the manual workflow](.github/workflows/build.yaml), [ve
 
 1. Put the files in the root of your GitHub repository. The default branch must contain the workflow. Enable GitHub Actions if it is disabled.
 2. Go to **Actions → CCloud • Build all platforms → Run workflow** and select a trusted branch.
-3. Enter a version such as `2.2.0` or `v2.2.1`. The inputs accept a major number from 1 to 9999, then two components from 0 to 99 without leading zeros.
+3. Enter a version such as `2.2.1` or `v2.2.1`. The inputs accept a major number from 1 to 9999, then two components from 0 to 99 without leading zeros.
 4. Leave **Publish** off to keep outputs in the run’s artifact list. Turn it on only to create a new tag and GitHub release. The publish job uses the built-in GitHub token and needs permission to write repository contents. Use a fresh tag.
 5. Download the operating-system artifact you need or the combined **Release-VERSION** artifact. The latter includes all eight packages, a versioned source ZIP and SHA-256 checksums. Extract the outer Actions ZIP before opening a package.
+
+The Windows runner uploads the portable ZIP in **CCloud-VERSION-Windows-x64**. A separate Ubuntu job builds the NSIS installer from that ZIP, tests it with 7-Zip and uploads **CCloud-VERSION-Windows-Setup**. The portable ZIP remains available if setup fails. The installer job prints the compiler output with the failing NSIS line.
 
 Version stamping updates the build checkout, Cargo lockfile, app label, installer metadata, Linux packages and macOS bundle. It does not push edits back to your branch. A published tag points to the chosen commit. The attached source ZIP contains the selected version.
 
@@ -158,7 +171,7 @@ The packaging scripts create `stage/` and `dist/`. Use a fresh checkout for a ne
 
 The Linux workflow generates two short test videos with FFmpeg. Set `CCLOUD_PLAYER_TEST_FILE` for frame, pause and seek checks. Set `CCLOUD_SUBTITLE_TEST_FILE` to a black video with a same-name SRT for the red-to-green pixel test. The loopback download test uses `CCLOUD_DOWNLOAD_TEST=1`. Opt in to live catalog checks with `CCLOUD_LIVE_TEST=1`. Fixture-dependent tests return early when the variables are unset.
 
-The screenshots are headless renders of the actual UI. The player examples use catalog artwork and a sample timeline to demonstrate the controls. The decoder tests use generated video. No films are bundled.
+The screenshots are headless renders of the actual UI. The episode example uses test records to show how the app handles a missing stream. The player examples use catalog artwork and a sample timeline to demonstrate the controls. The decoder tests use generated video. No films are bundled.
 
 </details>
 

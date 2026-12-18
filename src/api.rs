@@ -9,7 +9,7 @@ const MIRRORS: [&str; 2] = [
     "https://hostinnegar.com/api",
     "https://windowsdiba.info/api",
 ];
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Query {
     Movies { genre: i64, page: u32, sort: Sort },
     Series { genre: i64, page: u32, sort: Sort },
@@ -20,7 +20,7 @@ pub enum Query {
     Seasons(i64),
     Update,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Data {
     Media(Vec<Media>),
     Countries(Vec<Country>),
@@ -35,14 +35,14 @@ pub struct Response {
 }
 #[derive(Clone)]
 pub struct Api {
-    client: Client,
+    pub(crate) client: Client,
     root: String,
     key: String,
     mirrors: bool,
 }
-pub fn http() -> Client {
+fn http() -> Client {
     Client::builder()
-        .user_agent("CCloud-Rust/2.2")
+        .user_agent("CCloud-Rust/2.2.1")
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(22))
         .build()
@@ -107,7 +107,7 @@ impl Api {
         if matches!(q, Query::Update) {
             let v: Value = self
                 .client
-                .get("https://github.com/frank-vpl/CCloud-GUI/releases/latest")
+                .get("https://api.github.com/repos/frank-vpl/CCloud-GUI/releases/latest")
                 .send()
                 .and_then(|r| r.error_for_status())
                 .and_then(|r| r.json())
@@ -198,6 +198,19 @@ mod tests {
             .starts_with("search/a%2Fb%20c/"));
     }
     #[test]
+    fn season_with_nullable_episode_metadata() {
+        let v = serde_json::json!([{"id":7,"title":"فصل اول","episodes":[
+            {"id":22,"title":"قسمت ۱","description":null,"duration":null,"sources":[
+                {"id":23,"quality":"720","type":"mkv","url":"https://example.org/1.mkv"}
+            ]}
+        ]}]);
+        let seasons = tolerant::<Season>(v).unwrap();
+        let first = &seasons[0].episodes[0];
+        assert_eq!(first.id, 22);
+        assert!(first.description.is_empty());
+        assert!(first.sources[0].valid());
+    }
+    #[test]
     fn bad_item_not_fatal() {
         let m = tolerant::<Media>(serde_json::json!([{"id":3,"title":"test"},null])).unwrap();
         assert_eq!(m.len(), 1);
@@ -218,5 +231,44 @@ fn live_upstream_catalog() {
     assert!(matches!(a.get(&q).unwrap(),Data::Media(v) if !v.is_empty()));
     assert!(
         matches!(a.get(&Query::Countries).unwrap(),Data::Countries(v) if !v.is_empty() && v.iter().all(Country::visible))
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn live_series_and_episodes() {
+    if std::env::var_os("CCLOUD_LIVE_TEST").is_none() {
+        return;
+    }
+    let api = Api::new(&Preferences::default());
+    let Data::Media(media) = api
+        .get(&Query::Series {
+            genre: 0,
+            page: 0,
+            sort: Sort::Latest,
+        })
+        .unwrap()
+    else {
+        panic!("expected series list")
+    };
+    let mut valid = 0;
+    for m in media.iter().filter(|m| m.series()).take(3) {
+        if let Ok(Data::Seasons(s)) = api.get(&Query::Seasons(m.id)) {
+            let count = s
+                .iter()
+                .flat_map(|season| &season.episodes)
+                .filter(|episode| episode.sources.iter().any(Source::valid))
+                .count();
+            eprintln!(
+                "series {}: {} seasons, {count} episodes with sources",
+                m.id,
+                s.len()
+            );
+            valid += count;
+        }
+    }
+    assert!(
+        valid > 0,
+        "expected at least one series with episode sources"
     );
 }

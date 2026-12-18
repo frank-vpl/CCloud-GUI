@@ -1,5 +1,5 @@
 Unicode True
-!define VERSION "2.2.0"
+!define VERSION "2.2.1"
 !include MUI2.nsh
 !include x64.nsh
 !ifndef STAGE
@@ -13,9 +13,9 @@ OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\Programs\CCloud"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-SetCompressorDictSize 32
-Icon "../assets/CCloud.ico"
-UninstallIcon "../assets/CCloud.ico"
+SetCompressorDictSize 16
+Icon "..\assets\CCloud.ico"
+UninstallIcon "..\assets\CCloud.ico"
 BrandingText "CCloud by Hossein Pira"
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey /LANG=1033 "ProductName" "CCloud"
@@ -42,14 +42,14 @@ Function .onInit
 FunctionEnd
 Section
   SetOutPath "$INSTDIR"
-  File "${STAGE}/CCloud.exe"
-  File "${STAGE}/libmpv-2.dll"
-  File /nonfatal "${STAGE}/vulkan-1.dll"
-  File "${STAGE}/LICENSE.txt"
-  File "${STAGE}/THIRD-PARTY.txt"
-  File "${STAGE}/Vazirmatn-OFL.txt"
-  File "${STAGE}/GPL-2.txt"
-  File "${STAGE}/LGPL-2.1.txt"
+  File "${STAGE}\CCloud.exe"
+  File "${STAGE}\libmpv-2.dll"
+  File "${STAGE}\vulkan-1.dll"
+  File "${STAGE}\LICENSE.txt"
+  File "${STAGE}\THIRD-PARTY.txt"
+  File "${STAGE}\Vazirmatn-OFL.txt"
+  File "${STAGE}\GPL-2.txt"
+  File "${STAGE}\LGPL-2.1.txt"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\CCloud.lnk" "$INSTDIR\CCloud.exe"
   CreateShortcut "$DESKTOP\CCloud.lnk" "$INSTDIR\CCloud.exe"

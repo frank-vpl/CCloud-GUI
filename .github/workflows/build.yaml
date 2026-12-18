@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version, e.g. 2.2.0 or v2.2.0'
+        description: 'Release version, e.g. 2.2.1 or v2.2.1'
         required: true
         type: string
-        default: '2.2.0'
+        default: '2.2.1'
       publish:
         description: 'Publish a new GitHub release after all eight packages pass'
         type: boolean
@@ -87,14 +87,10 @@ jobs:
           printf '1\n00:00:00,000 --> 00:00:14,000\nCCloud subtitle test\n' > "$RUNNER_TEMP/color.srt"
           echo "CCLOUD_SUBTITLE_TEST_FILE=$RUNNER_TEMP/color.mp4" >> "$GITHUB_ENV"
           echo "CCLOUD_PLAYER_TEST_FILE=$RUNNER_TEMP/movie.mp4" >> "$GITHUB_ENV"
-      - name: Windows installer tools and resource compiler
+      - name: Windows resource compiler and archive tools
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          if (!(Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')) {
-            choco install nsis -y --no-progress
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
           $rc = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\rc.exe' | Sort-Object FullName -Descending | Select-Object -First 1
           if (!$rc) { throw 'Windows SDK resource compiler missing' }
           $rc.Directory.FullName | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
@@ -113,7 +109,11 @@ jobs:
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           cargo build --release --locked --target aarch64-apple-darwin
           cargo build --release --locked --target x86_64-apple-darwin
+      - name: Package Windows portable app and media engine
+        if: runner.os == 'Windows'
+        run: python scripts/package.py --windows-stage portable
       - name: Package native app and media engine
+        if: runner.os != 'Windows'
         run: python scripts/package.py
       - uses: actions/upload-artifact@v4
         with:
@@ -122,8 +122,35 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-  assemble:
+  installer:
+    name: Windows installer • NSIS
     needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: CCloud-${{ env.VERSION }}-Windows-x64
+          path: dist
+      - name: Compile setup from the Windows runner's portable ZIP
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nsis nsis-common p7zip-full
+          python3 scripts/version.py "$VERSION"
+          python3 scripts/package.py --windows-stage installer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CCloud-${{ env.VERSION }}-Windows-Setup
+          path: dist/CCloud-windows-setup.exe
+          compression-level: 0
+          if-no-files-found: error
+
+  assemble:
+    needs: [prepare, build, installer]
     runs-on: ubuntu-24.04
     env:
       VERSION: ${{ needs.prepare.outputs.version }}

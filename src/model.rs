@@ -1,17 +1,42 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+// The catalog explicitly sends null for missing episode descriptions and
+// sometimes for the sources array. serde(default) only handles absent keys.
+fn text_or_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(s) => Ok(s),
+        serde_json::Value::Number(n) => Ok(n.to_string()),
+        _ => Ok(String::new()),
+    }
+}
+
+// Decode nested records independently so a malformed source cannot discard
+// the enclosing episode or an entire season.
+fn records<'de, T: serde::de::DeserializeOwned, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Vec<T>, D::Error> {
+    let entries = Option::<Vec<serde_json::Value>>::deserialize(d)?.unwrap_or_default();
+    Ok(entries
+        .into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect())
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Genre {
     pub id: i64,
+    #[serde(deserialize_with = "text_or_empty")]
     pub title: String,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Country {
     pub id: i64,
+    #[serde(deserialize_with = "text_or_empty")]
     pub title: String,
+    #[serde(deserialize_with = "text_or_empty")]
     pub image: String,
 }
 impl Country {
@@ -52,9 +77,12 @@ impl Country {
 #[serde(default)]
 pub struct Source {
     pub id: i64,
+    #[serde(deserialize_with = "text_or_empty")]
     pub quality: String,
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "text_or_empty")]
     pub kind: String,
+    #[serde(deserialize_with = "text_or_empty")]
     pub url: String,
 }
 impl Source {
@@ -88,8 +116,11 @@ pub fn valid_url(s: &str) -> bool {
 pub struct Media {
     pub id: i64,
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "text_or_empty")]
     pub kind: String,
+    #[serde(deserialize_with = "text_or_empty")]
     pub title: String,
+    #[serde(deserialize_with = "text_or_empty")]
     pub description: String,
     pub year: i32,
     pub imdb: f32,
@@ -97,9 +128,12 @@ pub struct Media {
     pub duration: Option<String>,
     pub image: Option<String>,
     pub cover: Option<String>,
+    #[serde(deserialize_with = "records")]
     pub genres: Vec<Genre>,
+    #[serde(deserialize_with = "records")]
     pub sources: Vec<Source>,
     #[serde(rename = "country", alias = "countries")]
+    #[serde(deserialize_with = "records")]
     pub countries: Vec<Country>,
 }
 impl Media {
@@ -123,17 +157,22 @@ impl Media {
 #[serde(default)]
 pub struct Season {
     pub id: i64,
+    #[serde(deserialize_with = "text_or_empty")]
     pub title: String,
+    #[serde(deserialize_with = "records")]
     pub episodes: Vec<Episode>,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Episode {
     pub id: i64,
+    #[serde(deserialize_with = "text_or_empty")]
     pub title: String,
+    #[serde(deserialize_with = "text_or_empty")]
     pub description: String,
     pub duration: Option<String>,
     pub image: Option<String>,
+    #[serde(deserialize_with = "records")]
     pub sources: Vec<Source>,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

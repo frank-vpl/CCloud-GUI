@@ -133,7 +133,7 @@ impl Downloads {
                     let client = reqwest::blocking::Client::builder()
                         .connect_timeout(Duration::from_secs(15))
                         .timeout(Duration::from_secs(60 * 60 * 8))
-                        .user_agent("CCloud-Rust/2.2")
+                        .user_agent("CCloud-Rust/2.2.1")
                         .build()
                         .map_err(|e| e.to_string())?;
                     let mut resp = client

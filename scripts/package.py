@@ -1,5 +1,6 @@
 """Package optimized Rust builds on their native CI hosts. Python 3.11+."""
 from pathlib import Path
+import argparse
 import hashlib
 import os
 import platform
@@ -35,9 +36,16 @@ def fetch(url, digest):
     return dest
 
 
-def windows():
+WINDOWS_PAYLOAD = (
+    'CCloud.exe', 'libmpv-2.dll', 'vulkan-1.dll', 'LICENSE.txt',
+    'Vazirmatn-OFL.txt', 'GPL-2.txt', 'LGPL-2.1.txt', 'THIRD-PARTY.txt',
+)
+PORTABLE = OUT / 'CCloud-windows-portable.zip'
+
+
+def windows_portable():
     folder = WORK / 'windows'
-    folder.mkdir()
+    folder.mkdir(exist_ok=True)
     mpv = fetch('https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/'
                 '20261210/mpv-dev-x86_64-20261210-git-afd386480c.7z',
                 '9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5')
@@ -53,14 +61,44 @@ def windows():
     shutil.copy2('assets/OFL-Vazirmatn.txt', folder / 'Vazirmatn-OFL.txt')
     for file in ('GPL-2.txt', 'LGPL-2.1.txt', 'THIRD-PARTY.txt'):
         shutil.copy2(Path('packaging') / file, folder)
-    nsis = shutil.which('makensis') or r'C:\Program Files (x86)\NSIS\makensis.exe'
+    # Always finish the portable build independently of the installer.
+    with zipfile.ZipFile(PORTABLE, 'w', zipfile.ZIP_DEFLATED) as z:
+        for name in WINDOWS_PAYLOAD:
+            z.write(folder / name, name)
+        z.writestr('portable.flag', b'')
+
+
+def windows_installer():
+    # The Linux CI runner and local Windows builders use identical staged
+    # files. Resolve paths from the script directory, regardless of the caller.
+    folder = WORK / 'windows'
+    folder.mkdir(exist_ok=True)
+    with zipfile.ZipFile(PORTABLE) as z:
+        for name in WINDOWS_PAYLOAD:
+            if z.namelist().count(name) != 1 or not z.getinfo(name).file_size:
+                raise RuntimeError(f'Missing or duplicate Windows payload: {name}')
+            with z.open(name) as src, (folder / name).open('wb') as dest:
+                shutil.copyfileobj(src, dest)
+    nsis = shutil.which('makensis')
+    if not nsis and os.name == 'nt':
+        nsis = str(Path(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)')) / 'NSIS/makensis.exe')
+    if not nsis or not Path(nsis).is_file():
+        raise RuntimeError('Install NSIS 3 and add makensis to PATH.')
     output = OUT / 'CCloud-windows-setup.exe'
-    run(nsis, '/V3', f'/DSTAGE={folder}', f'/DOUTFILE={output}', 'packaging/windows.nsi')
+    output.unlink(missing_ok=True)
+    args = [nsis, '/V4' if os.name == 'nt' else '-V4', 'windows.nsi']
+    # Preserve the compiler error itself, including the failing NSIS line.
+    proc = sp.run(args, cwd=ROOT / 'packaging', stdout=sp.PIPE, stderr=sp.STDOUT)
+    log = proc.stdout.decode('utf-8', errors='replace')
+    print(log, flush=True)
+    if proc.returncode or not output.is_file():
+        raise SystemExit(f'NSIS packaging failed ({proc.returncode})\n{log[-1800:]}')
     run('7z', 't', output)
-    (folder / 'portable.flag').touch()
-    with zipfile.ZipFile(OUT / 'CCloud-windows-portable.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-        for path in sorted(folder.iterdir()):
-            z.write(path, path.name)
+
+
+def windows():
+    windows_portable()
+    windows_installer()
 
 
 def linux():
@@ -150,4 +188,12 @@ def macos():
 if __name__ == '__main__':
     OUT.mkdir(exist_ok=True)
     WORK.mkdir(exist_ok=True)
-    {'Windows': windows, 'Darwin': macos, 'Linux': linux}[platform.system()]()
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('--windows-stage', choices=['portable', 'installer'])
+    stage = cli.parse_args().windows_stage
+    if stage == 'installer':
+        windows_installer()
+    elif stage == 'portable':
+        windows_portable()
+    else:
+        {'Windows': windows, 'Darwin': macos, 'Linux': linux}[platform.system()]()

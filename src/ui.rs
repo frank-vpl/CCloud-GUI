@@ -67,7 +67,26 @@ pub fn install_fonts(ctx: &Context) {
         .insert(FontFamily::Name("Display".into()), headline);
     ctx.set_fonts(fonts);
 }
-pub fn style(ctx: &Context, p: Palette, light: bool) {
+/// eframe supplies the OS theme in the first RawInput, after app creation.
+/// Prepare both slots before that pass, including the named display family.
+pub fn install_appearance(ctx: &Context) {
+    install_fonts(ctx);
+    ctx.set_style_of(Theme::Dark, app_style(false));
+    ctx.set_style_of(Theme::Light, app_style(true));
+}
+pub fn apply_theme(ctx: &Context, saved: crate::model::Theme) -> bool {
+    let choice = match saved {
+        crate::model::Theme::Light => ThemePreference::Light,
+        crate::model::Theme::Dark => ThemePreference::Dark,
+        crate::model::Theme::System => ThemePreference::System,
+    };
+    if ctx.options(|opt| opt.theme_preference != choice) {
+        ctx.set_theme(choice);
+    }
+    ctx.theme() == Theme::Light
+}
+fn app_style(light: bool) -> Style {
+    let p = palette(light);
     let mut s = Style::default();
     s.visuals = if light {
         Visuals::light()
@@ -111,13 +130,11 @@ pub fn style(ctx: &Context, p: Palette, light: bool) {
     s.spacing.slider_width = 180.;
     s.text_styles
         .insert(TextStyle::Body, FontId::proportional(15.));
-    s.text_styles
-        .insert(TextStyle::Button, FontId::proportional(15.));
-    s.text_styles
-        .insert(TextStyle::Heading, FontId::proportional(28.));
+    s.text_styles.insert(TextStyle::Button, font(15., true));
+    s.text_styles.insert(TextStyle::Heading, font(28., true));
     s.text_styles
         .insert(TextStyle::Small, FontId::proportional(12.));
-    ctx.set_style(s);
+    s
 }
 pub fn rich(s: &str, size: f32, color: Color32) -> RichText {
     RichText::new(visual(s)).size(size).color(color)
