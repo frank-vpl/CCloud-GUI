@@ -16,7 +16,7 @@ shutil.copy2(binary, root / 'MacOS/CCloud')
 (root / 'MacOS/CCloud').chmod(0o755)
 release = tomllib.loads(Path('Cargo.toml').read_text())['package']['version']
 info = dict(CFBundleName='CCloud', CFBundleDisplayName='CCloud',
-            CFBundleExecutable='CCloud', CFBundleIdentifier='dev.code3.ccloud',
+            CFBundleExecutable='CCloud', CFBundleIdentifier='dev.pira.ccloud',
             CFBundleIconFile='AppIcon.icns', CFBundlePackageType='APPL',
             CFBundleInfoDictionaryVersion='6.0', CFBundleVersion=release,
             CFBundleShortVersionString=release, LSMinimumSystemVersion='11.0',

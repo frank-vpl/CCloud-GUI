@@ -183,9 +183,20 @@ impl Player {
 impl Drop for Player {
     fn drop(&mut self) {
         let _ = self.tx.send(Command::Shutdown);
-        if let Some(w) = self.worker.take() {
+        if let Some(worker) = self.worker.take() {
+            // The test harness may exit as soon as the last test returns.
+            // Finish freeing the render context and libmpv before that happens.
+            #[cfg(test)]
+            if let Err(panic) = worker.join() {
+                if !thread::panicking() {
+                    std::panic::resume_unwind(panic);
+                }
+            }
+
+            // In the desktop app keep the UI responsive while closing a stream.
+            #[cfg(not(test))]
             thread::spawn(move || {
-                let _ = w.join();
+                let _ = worker.join();
             });
         }
     }

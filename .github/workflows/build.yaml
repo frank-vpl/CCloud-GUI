@@ -82,11 +82,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libxcb-shape0-dev libxcb-xfixes0-dev imagemagick squashfs-tools libmpv2 ffmpeg
-          ffmpeg -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 -t 9 -c:v libx264 -pix_fmt yuv420p "$RUNNER_TEMP/movie.mp4"
-          ffmpeg -loglevel error -f lavfi -i color=black:s=640x360:r=24 -t 15 -pix_fmt yuv420p -c:v libx264 "$RUNNER_TEMP/color.mp4"
-          printf '1\n00:00:00,000 --> 00:00:14,000\nCCloud subtitle test\n' > "$RUNNER_TEMP/color.srt"
-          echo "CCLOUD_SUBTITLE_TEST_FILE=$RUNNER_TEMP/color.mp4" >> "$GITHUB_ENV"
-          echo "CCLOUD_PLAYER_TEST_FILE=$RUNNER_TEMP/movie.mp4" >> "$GITHUB_ENV"
       - name: Windows resource compiler and archive tools
         if: runner.os == 'Windows'
         shell: pwsh
@@ -95,11 +90,42 @@ jobs:
           if (!$rc) { throw 'Windows SDK resource compiler missing' }
           $rc.Directory.FullName | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
           'C:\Program Files\7-Zip' | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
-      - name: Format and tests
-        run: |
-          cargo fmt --all -- --check
-          cargo test --locked
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run Windows and macOS tests
+        if: runner.os != 'Linux'
+        run: cargo test --locked
+      - name: Run Linux frontend and core tests
+        if: runner.os == 'Linux'
         shell: bash
+        run: |
+          # The next step runs these two tests in their own processes.
+          cargo test --locked --release -- \
+            --skip player::tests::native_mpv_playback \
+            --skip player::subtitle_pixels_follow_color_changes
+      - name: Test Linux playback and subtitles in separate processes
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        shell: bash
+        env:
+          CCLOUD_PLAYER_TEST_FILE: ${{ runner.temp }}/movie.mp4
+          CCLOUD_SUBTITLE_TEST_FILE: ${{ runner.temp }}/color.mp4
+          RUST_BACKTRACE: '1'
+        run: |
+          set -euo pipefail
+          ffmpeg -nostdin -y -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 -t 9 -c:v libx264 -pix_fmt yuv420p "$CCLOUD_PLAYER_TEST_FILE"
+          ffmpeg -nostdin -y -loglevel error -f lavfi -i color=black:s=640x360:r=24 -t 15 -pix_fmt yuv420p -c:v libx264 "$CCLOUD_SUBTITLE_TEST_FILE"
+          printf '1\n00:00:00,000 --> 00:00:14,000\nCCloud subtitle test\n' > "$RUNNER_TEMP/color.srt"
+          test -s "$CCLOUD_PLAYER_TEST_FILE"
+          test -s "$CCLOUD_SUBTITLE_TEST_FILE"
+          test -s "$RUNNER_TEMP/color.srt"
+
+          # A mistyped Cargo filter can succeed with zero tests. Check the names first.
+          cargo test --locked --release --bin ccloud -- --list > "$RUNNER_TEMP/ccloud-tests.txt"
+          for case_name in player::tests::native_mpv_playback player::subtitle_pixels_follow_color_changes; do
+            grep -Fx "$case_name: test" "$RUNNER_TEMP/ccloud-tests.txt"
+            cargo test --locked --release --bin ccloud -- --exact "$case_name" --test-threads=1 --nocapture
+          done
       - name: Build Windows or Linux
         if: runner.os != 'macOS'
         run: cargo build --locked --release
