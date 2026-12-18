@@ -6,10 +6,12 @@ mod downloads;
 mod film;
 mod images;
 mod model;
+mod playback_window;
 mod player;
 #[cfg(test)]
 mod qa;
 mod rtl;
+mod toast;
 mod ui;
 
 fn main() -> eframe::Result<()> {

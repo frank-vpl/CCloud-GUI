@@ -278,7 +278,7 @@ dependencies = [
 
 [[package]]
 name = "ccloud"
-version = "2.2.1"
+version = "2.2.3"
 dependencies = [
  "dirs",
  "eframe",
@@ -286,11 +286,14 @@ dependencies = [
  "libloading",
  "open",
  "reqwest",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "tinyfiledialogs",
+ "tokio",
  "unicode-bidi",
  "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

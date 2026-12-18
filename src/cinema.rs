@@ -2,6 +2,7 @@
 use crate::{
     app::clock,
     model::{PlayItem, Preferences},
+    playback_window::PlaybackWindow,
     player::{subtitle_hex, Command as Cmd, Snapshot},
     rtl::visual,
     ui::{direction, edge, font, icon, paint_line, Icon},
@@ -60,7 +61,7 @@ pub struct View<'a> {
     pub index: usize,
     pub texture: Option<&'a TextureHandle>,
     pub prefs: &'a mut Preferences,
-    pub fullscreen: &'a mut bool,
+    pub window: &'a mut PlaybackWindow,
 }
 fn box_at(center: Pos2, w: f32, h: f32) -> Rect {
     Rect::from_center_size(center, vec2(w, h))
@@ -80,6 +81,10 @@ fn tint(p: &Painter, r: Rect, top: u8, bottom: u8) {
     p.add(Shape::mesh(m));
 }
 fn video_rect(r: Rect, source: Vec2, fill: bool) -> Rect {
+    // Round-off from the integer software target must not leave a one-pixel seam.
+    if (source.x * r.height() / r.width() - source.y).abs() <= 0.51 {
+        return r;
+    }
     let ratio = r.size() / source;
     Rect::from_center_size(
         r.center(),
@@ -300,11 +305,6 @@ fn bar(
     };
     (change, resp.drag_stopped() || resp.clicked())
 }
-fn full(ui: &Ui, flag: &mut bool) {
-    *flag = !*flag;
-    ui.ctx()
-        .send_viewport_cmd(ViewportCommand::Fullscreen(*flag));
-}
 impl Hud {
     pub fn reset(&mut self) {
         self.seek = None;
@@ -319,6 +319,10 @@ impl Hud {
             panel
         };
         self.single_click = None;
+    }
+    fn toggle_fill(&mut self, out: &mut Actions) {
+        self.fill = !self.fill;
+        out.set("panscan", u8::from(self.fill));
     }
     fn mute(&mut self, vol: f64, out: &mut Actions) {
         if vol > 0. {
@@ -338,7 +342,12 @@ impl Hud {
         let fa = view.prefs.persian;
         let t = |a: &'static str, b: &'static str| if fa { a } else { b };
         let item = &view.queue[view.index];
-        let r = ui.max_rect();
+        // Fullscreen owns every pixel, including the former sidebar and taskbar strip.
+        let r = if view.window.fullscreen {
+            ui.ctx().screen_rect()
+        } else {
+            ui.max_rect()
+        };
         ui.set_clip_rect(r);
         ui.painter().rect_filled(r, 0, Color32::BLACK);
         if let Some(tex) = view.texture {
@@ -383,7 +392,7 @@ impl Hud {
             self.single_click = None;
         } else if canvas.double_clicked() {
             self.single_click = None;
-            full(ui, view.fullscreen);
+            view.window.toggle(ui.ctx());
         } else if canvas.clicked() && !wait {
             self.single_click = Some(now);
         }
@@ -412,19 +421,22 @@ impl Hud {
             if i.key_pressed(Key::ArrowDown) {
                 out.send(Cmd::Volume((s.volume - 5.).max(0.)));
             }
+            if i.key_pressed(Key::Z) && !i.modifiers.command {
+                self.toggle_fill(&mut out);
+            }
             if i.key_pressed(Key::M) {
                 self.mute(s.volume, &mut out);
             }
             if i.key_pressed(Key::C) {
                 self.toggle(Panel::Subtitles);
             }
-            if i.key_pressed(Key::F) {
+            if (i.key_pressed(Key::F) || i.key_pressed(Key::F11)) && !i.modifiers.command {
                 toggle_screen = true;
             }
             if i.key_pressed(Key::Escape) {
                 if self.panel != Panel::Closed {
                     self.panel = Panel::Closed;
-                } else if *view.fullscreen {
+                } else if view.window.fullscreen {
                     toggle_screen = true;
                 } else {
                     out.finish = true;
@@ -432,7 +444,7 @@ impl Hud {
             }
         });
         if toggle_screen {
-            full(ui, view.fullscreen);
+            view.window.toggle(ui.ctx());
         }
         if alpha <= 0. {
             ui.ctx().set_cursor_icon(CursorIcon::None);
@@ -550,7 +562,7 @@ impl Hud {
                 if play.hovered() { MINT } else { WHITE },
             );
             if play.clicked() {
-                out.send(Cmd::Toggle);
+                out.send(Cmd::Pause(false));
             }
         }
         let line = box_at(pos2(r.center().x, seek_y), right - left, 24.);
@@ -636,15 +648,15 @@ impl Hud {
             ui,
             at(0.),
             step - 2.,
-            if *view.fullscreen {
+            if view.window.fullscreen {
                 t("خروج از تمام‌صفحه", "Exit fullscreen")
             } else {
                 t("تمام‌صفحه", "Fullscreen")
             },
-            Symbol::Full(*view.fullscreen),
+            Symbol::Full(view.window.fullscreen),
             false,
         ) {
-            full(ui, view.fullscreen);
+            view.window.toggle(ui.ctx());
         }
         for (n, id, sym, panel) in [
             (
@@ -1002,8 +1014,7 @@ impl Hud {
                             }
                         }
                         if row(ui, t("پر کردن صفحه", "Fill screen"), self.fill, fa) {
-                            self.fill = !self.fill;
-                            out.set("panscan", u8::from(self.fill));
+                            self.toggle_fill(out);
                         }
                         if stepper(
                             ui,
@@ -1180,7 +1191,8 @@ mod tests {
             subtitle_color: [255, 222, 70],
             ..Default::default()
         };
-        let mut fs = true;
+        let mut fs = PlaybackWindow::default();
+        fs.fullscreen = true;
         let queue = [PlayItem {
             title: "گشت روح".into(),
             sources: vec![Source {
@@ -1220,7 +1232,7 @@ mod tests {
         let mut time = 0.;
         let mut run = |hud: &mut Hud,
                        prefs: &mut Preferences,
-                       fs: &mut bool,
+                       fs: &mut PlaybackWindow,
                        w: usize,
                        h: usize,
                        events: Vec<Event>,
@@ -1244,7 +1256,7 @@ mod tests {
                             index: 0,
                             texture: Some(&tex),
                             prefs,
-                            fullscreen: fs,
+                            window: fs,
                         },
                     );
                 });
@@ -1340,7 +1352,7 @@ mod tests {
             "",
             0.01,
         );
-        assert!(fs);
+        assert!(fs.fullscreen);
         assert_eq!(hud.panel, Panel::Closed);
         run(
             &mut hud,
@@ -1352,7 +1364,29 @@ mod tests {
             "",
             0.01,
         );
-        assert!(!fs);
+        assert!(!fs.fullscreen);
+        let key = |key| Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        let toggle = run(
+            &mut hud,
+            &mut prefs,
+            &mut fs,
+            860,
+            580,
+            vec![key(Key::F11), key(Key::Z)],
+            "",
+            0.02,
+        );
+        assert!(fs.fullscreen && hud.fill);
+        assert!(toggle
+            .commands
+            .iter()
+            .any(|c| matches!(c, Cmd::Set(k, v) if k == "panscan" && v == "1")));
         for panel in [Panel::Speed, Panel::Video, Panel::Audio, Panel::Episodes] {
             hud.panel = panel;
             run(&mut hud, &mut prefs, &mut fs, 860, 580, vec![], "", 0.03);

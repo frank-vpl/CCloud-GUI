@@ -11,8 +11,8 @@ expected = {
     'CCloud-windows-portable.zip': b'PK',
     'CCloud-linux-x86_64.AppImage': b'\x7fELF',
     'CCloud-linux.tar.gz': b'\x1f\x8b',
-    'ccloud.deb': b'!<arch>\n',
-    'ccloud.rpm': b'\xed\xab\xee\xdb',
+    'CCloud-linux-x86_64.deb': b'!<arch>\n',
+    'CCloud-linux-x86_64.rpm': b'\xed\xab\xee\xdb',
     'CCloud-macos-universal.dmg': None,
     'CCloud-macos-universal.zip': b'PK',
 }

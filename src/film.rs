@@ -21,6 +21,36 @@ impl Media {
             &self.title
         }
     }
+    /// Clipboard content stays in logical Unicode order. The bidi shaping
+    /// used by the renderer must never leak into pasted Persian text.
+    pub fn clipboard_text(&self, fa: bool) -> String {
+        let title = self.display_title(fa).trim();
+        let mut lines = vec![title.to_owned()];
+        if !self.title.trim().is_empty() && title != self.title.trim() {
+            lines.push(self.title.trim().to_owned());
+        }
+        let mut facts = self.facts(fa);
+        if self.imdb > 0. {
+            facts.push(format!("IMDb {:.1}/10", self.imdb));
+        }
+        let country = self
+            .countries
+            .iter()
+            .map(|c| c.title.trim())
+            .filter(|name| !name.is_empty())
+            .collect::<Vec<_>>()
+            .join(if fa { "، " } else { ", " });
+        if !country.is_empty() {
+            facts.push(country);
+        }
+        lines.push(facts.join("   •   "));
+        if !self.description.trim().is_empty() {
+            lines.push(String::new());
+            lines.push(self.description.trim().to_owned());
+        }
+        lines.join("\n")
+    }
+
     pub fn story(&self) -> String {
         let mut story = String::new();
         let mut found = false;
@@ -76,7 +106,7 @@ impl Media {
             story
         }
     }
-    pub fn facts(&self, fa: bool) -> String {
+    pub fn facts(&self, fa: bool) -> Vec<String> {
         let mut facts = Vec::new();
         if self.year > 0 {
             facts.push(self.year.to_string());
@@ -104,7 +134,7 @@ impl Media {
                 .into(),
             );
         }
-        facts.join("   •   ")
+        facts
     }
 }
 #[cfg(test)]

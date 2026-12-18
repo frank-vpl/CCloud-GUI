@@ -1,5 +1,5 @@
 Unicode True
-!define VERSION "2.2.1"
+!define VERSION "2.2.3"
 !include MUI2.nsh
 !include x64.nsh
 !ifndef STAGE

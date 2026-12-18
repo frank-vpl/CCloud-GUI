@@ -90,6 +90,12 @@ fn mark(c: char) -> bool {
     matches!(c, '\u{064b}'..='\u{065f}' | '\u{0670}')
 }
 pub fn visual(s: &str) -> String {
+    shape(s, None)
+}
+pub fn content(s: &str) -> String {
+    shape(s, Some(unicode_bidi::Level::rtl()))
+}
+fn shape(s: &str, base: Option<unicode_bidi::Level>) -> String {
     if !s.chars().any(|c| matches!(c, '\u{0600}'..='\u{08ff}')) {
         return s.to_owned();
     }
@@ -112,7 +118,7 @@ pub fn visual(s: &str) -> String {
                     }]
                 })
                 .collect();
-            let bidi = BidiInfo::new(&shaped, None);
+            let bidi = BidiInfo::new(&shaped, base);
             bidi.paragraphs
                 .first()
                 .map(|p| bidi.reorder_line(p, p.range.clone()).into_owned())
@@ -128,5 +134,12 @@ mod tests {
     fn reshapes_persian() {
         assert_ne!(visual("سلام"), "سلام");
         assert_eq!(visual("CCloud 2.0"), "CCloud 2.0");
+    }
+    #[test]
+    fn right_aligned_media_keeps_latin_runs_readable() {
+        let title = content("Frisco King · قسمت 12");
+        assert!(title.ends_with("Frisco King"), "{title}");
+        assert!(title.starts_with("12"), "{title}");
+        assert_eq!(content("Soul Patrol S01E02"), "Soul Patrol S01E02");
     }
 }

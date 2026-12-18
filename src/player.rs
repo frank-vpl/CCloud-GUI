@@ -80,6 +80,7 @@ pub enum Command {
     Load(String, f64),
     Toggle,
     Pause(bool),
+    FrameAspect(f32),
     Seek(f64),
     Skip(f64),
     Volume(f64),
@@ -93,13 +94,38 @@ pub struct Frame {
     pub size: [usize; 2],
     pub rgba: Vec<u8>,
 }
+// Render for the actual window aspect so mpv computes letterboxing and
+// subtitle placement just once. Keep each RGB0 row aligned to 64 bytes.
+fn frame_size(height: u32, aspect: f32) -> [usize; 2] {
+    let aspect = aspect.clamp(0.25, 8.);
+    let height = height.clamp(360, 1080) as f32;
+    let width = (height * aspect / 16.).floor().clamp(1., 240.) * 16.;
+    [width as usize, (width / aspect).round() as usize]
+}
+
 pub struct Player {
+    aspect: f32,
     tx: mpsc::Sender<Command>,
     state: Arc<Mutex<Snapshot>>,
     frames: mpsc::Receiver<Frame>,
     worker: Option<thread::JoinHandle<()>>,
 }
 impl Player {
+    #[cfg(test)]
+    pub(crate) fn fixture() -> Self {
+        Self {
+            tx: mpsc::channel().0,
+            frames: mpsc::sync_channel(1).1,
+            state: Arc::new(Mutex::new(Snapshot {
+                loading: false,
+                ready: true,
+                ..Default::default()
+            })),
+            worker: None,
+            aspect: 16. / 9.,
+        }
+    }
+
     pub fn start(location: String, start: f64, prefs: Preferences, ctx: egui::Context) -> Self {
         let (tx, rx) = mpsc::channel();
         let (frame_tx, frames) = mpsc::sync_channel(1);
@@ -131,6 +157,17 @@ impl Player {
             state,
             frames,
             worker: Some(worker),
+            aspect: 16. / 9.,
+        }
+    }
+    pub fn resize(&mut self, size: egui::Vec2) {
+        if size.x < 1. || size.y < 1. || !size.is_finite() {
+            return;
+        }
+        let aspect = size.x / size.y;
+        if (self.aspect - aspect).abs() > 0.0001 {
+            self.aspect = aspect;
+            self.send(Command::FrameAspect(aspect));
         }
     }
     pub fn send(&self, c: Command) {
@@ -431,12 +468,9 @@ impl Engine {
         ctx: egui::Context,
         height: u32,
     ) {
-        let h = height.clamp(360, 1080) as usize;
-        let w = ((h * 16 / 9 + 15) / 16) * 16;
-        let stride = w * 4;
-        // Explicitly align the software target buffer on 64-byte boundaries.
-        let mut raw = vec![0u8; stride * h + 64];
-        let offset = (64 - (raw.as_ptr() as usize % 64)) % 64;
+        let mut target = frame_size(height, 16. / 9.);
+        let mut raw = Vec::<u8>::new();
+        let mut redraw = false;
         let mut pending_seek = start;
         let mut s = Snapshot::default();
         if let Err(e) = self.load(&path, start) {
@@ -451,8 +485,17 @@ impl Engine {
                     Ok(c) => {
                         let mut result = Ok(());
                         let is_load = matches!(&c, Command::Load(..));
-                        s.notice = None;
+                        if !matches!(c, Command::FrameAspect(_)) {
+                            s.notice = None;
+                        }
                         match c {
+                            Command::FrameAspect(aspect) => {
+                                let next = frame_size(height, aspect);
+                                if next != target {
+                                    target = next;
+                                    redraw = true;
+                                }
+                            }
                             Command::Shutdown => {
                                 running = false;
                                 break;
@@ -547,7 +590,12 @@ impl Engine {
                     }
                 }
             }
-            if unsafe { (self.update)(self.r) } & 1 != 0 {
+            // A paused stream may never signal another frame after a resize.
+            if unsafe { (self.update)(self.r) } & 1 != 0 || (redraw && s.ready) {
+                let [w, h] = target;
+                let stride = w * 4;
+                raw.resize(stride * h + 64, 0);
+                let offset = (64 - (raw.as_ptr() as usize % 64)) % 64;
                 let mut size = [w as c_int, h as c_int];
                 let fmt = safe_c("rgb0");
                 let mut stride = stride;
@@ -566,7 +614,9 @@ impl Engine {
                     for pix in rgba.chunks_exact_mut(4) {
                         pix[3] = 255;
                     }
-                    let _ = tx.try_send(Frame { size: [w, h], rgba });
+                    // Retry a paused resize if the previous frame is still queued.
+                    let sent = tx.try_send(Frame { size: target, rgba }).is_ok();
+                    redraw &= !sent;
                     ctx.request_repaint();
                 }
             }
@@ -597,6 +647,17 @@ impl Drop for Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn renderer_tracks_window_aspect_with_aligned_rows() {
+        for aspect in [16. / 9., 4. / 3., 2560. / 1080., 1920. / 1020., 9. / 16.] {
+            let [w, h] = frame_size(1080, aspect);
+            assert_eq!(w * 4 % 64, 0);
+            assert!(w <= 3840 && h <= 1080);
+            assert!((w as f32 / aspect - h as f32).abs() <= 0.51);
+        }
+        assert_eq!(frame_size(1080, 16. / 9.), [1920, 1080]);
+    }
+
     // Opt-in native integration test. The input is a locally generated short clip.
     #[test]
     fn native_mpv_playback() {
@@ -606,7 +667,7 @@ mod tests {
         let mut prefs = Preferences::default();
         prefs.hardware = false;
         prefs.player_height = 360;
-        let p = Player::start(path, 0.0, prefs, egui::Context::default());
+        let mut p = Player::start(path, 0.0, prefs, egui::Context::default());
         let until = Instant::now() + Duration::from_secs(12);
         let mut frame_ok = false;
         while Instant::now() < until {
@@ -632,6 +693,23 @@ mod tests {
             thread::sleep(Duration::from_millis(40));
         }
         assert!(p.snapshot().paused, "pause did not apply");
+        p.resize(egui::vec2(2560., 1080.));
+        let want = frame_size(360, 2560. / 1080.);
+        let until = Instant::now() + Duration::from_secs(3);
+        loop {
+            if let Some(frame) = p.frame() {
+                if frame.size == want {
+                    assert_eq!(frame.rgba.len(), want[0] * want[1] * 4);
+                    assert!(frame
+                        .rgba
+                        .chunks_exact(4)
+                        .any(|p| p[0] > 50 || p[1] > 50 || p[2] > 50));
+                    break;
+                }
+            }
+            assert!(Instant::now() < until, "paused movie did not resize");
+            thread::sleep(Duration::from_millis(20));
+        }
         p.send(Command::Seek(2.0));
         let until = Instant::now() + Duration::from_secs(3);
         while (p.snapshot().pos - 2.0).abs() > 0.35 && Instant::now() < until {

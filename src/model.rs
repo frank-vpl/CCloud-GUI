@@ -225,6 +225,7 @@ pub struct Resume {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DownloadRecord {
+    pub quality: String,
     pub title: String,
     pub path: PathBuf,
     pub size: u64,
@@ -280,6 +281,7 @@ pub struct Library {
     pub favorites: Vec<Media>,
     pub history: Vec<Resume>,
     pub downloads: Vec<DownloadRecord>,
+    pub pending_downloads: Vec<crate::downloads::Pending>,
     pub preferences: Preferences,
 }
 impl Library {
@@ -321,11 +323,13 @@ impl Library {
     pub fn favorite(&self, m: &Media) -> bool {
         self.favorites.iter().any(|x| x.key() == m.key())
     }
-    pub fn toggle(&mut self, m: &Media) {
+    pub fn toggle(&mut self, m: &Media) -> bool {
         if self.favorite(m) {
             self.favorites.retain(|x| x.key() != m.key());
+            false
         } else {
             self.favorites.insert(0, m.clone());
+            true
         }
     }
     pub fn remember(&mut self, item: &PlayItem, seconds: f64, duration: f64) {

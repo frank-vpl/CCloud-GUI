@@ -220,7 +220,14 @@ pub fn paint_line(
     align: Align2,
 ) {
     let font = font(size, bold);
-    let layout = |s: &str| p.layout_no_wrap(visual(s), font.clone(), c);
+    let layout = |s: &str| {
+        let display = if align == Align2::RIGHT_CENTER {
+            crate::rtl::content(s)
+        } else {
+            visual(s)
+        };
+        p.layout_no_wrap(display, font.clone(), c)
+    };
     let mut galley = layout(text);
     if galley.size().x > area.width() {
         let mut chars: Vec<char> = text.chars().take(256).collect();
@@ -419,11 +426,20 @@ pub fn search_box(
 }
 #[derive(Clone, Copy)]
 pub enum Icon {
+    Pause,
+    Folder,
+    Trash,
+    Retry,
+    Check,
+    Alert,
+    File,
+    Timer,
     Home,
     Movie,
     Series,
     Globe,
     Heart,
+    Copy,
     History,
     Download,
     Settings,
@@ -453,6 +469,70 @@ pub fn icon(p: &Painter, c: Pos2, size: f32, col: Color32, k: Icon) {
         );
     };
     match k {
+        Icon::Pause => {
+            rect(6., 4., 4., 16., 1);
+            rect(14., 4., 4., 16., 1);
+        }
+        Icon::Folder => line(&[
+            (2., 7.),
+            (2., 5.),
+            (4., 4.),
+            (9., 4.),
+            (12., 7.),
+            (20., 7.),
+            (22., 9.),
+            (22., 18.),
+            (20., 20.),
+            (4., 20.),
+            (2., 18.),
+            (2., 7.),
+            (9., 7.),
+        ]),
+        Icon::Trash => {
+            line(&[(3., 6.), (21., 6.)]);
+            line(&[(9., 6.), (9., 3.), (15., 3.), (15., 6.)]);
+            line(&[
+                (5., 6.),
+                (6., 20.),
+                (8., 21.),
+                (16., 21.),
+                (18., 20.),
+                (19., 6.),
+            ]);
+            line(&[(10., 10.), (10., 17.)]);
+            line(&[(14., 10.), (14., 17.)]);
+        }
+        Icon::Retry => {
+            line(&[(3., 4.), (3., 10.), (9., 10.)]);
+            line(&[
+                (3., 10.),
+                (6., 5.),
+                (10., 3.),
+                (15., 3.),
+                (19., 6.),
+                (21., 11.),
+                (20., 16.),
+                (16., 20.),
+                (11., 21.),
+                (6., 19.),
+                (4., 16.),
+            ]);
+        }
+        Icon::Check => line(&[(4., 12.), (10., 18.), (20., 6.)]),
+        Icon::Alert => {
+            p.circle_stroke(c, 9. * s, stroke);
+            line(&[(12., 7.), (12., 13.)]);
+            p.circle_filled(point(12., 16.5), s, col);
+        }
+        Icon::File => {
+            rect(2., 4., 20., 16., 3);
+            line(&[(10., 9.), (15., 12.), (10., 15.), (10., 9.)]);
+        }
+        Icon::Timer => {
+            p.circle_stroke(point(12., 13.), 8. * s, stroke);
+            line(&[(12., 13.), (15., 9.)]);
+            line(&[(10., 2.), (14., 2.)]);
+        }
         Icon::Home => {
             line(&[(3., 11.), (12., 3.), (21., 11.)]);
             line(&[
@@ -493,6 +573,19 @@ pub fn icon(p: &Painter, c: Pos2, size: f32, col: Color32, k: Icon) {
                 (17., 12.),
                 (16., 7.),
                 (12., 3.),
+            ]);
+        }
+        Icon::Copy => {
+            rect(8., 8., 13., 13., 3);
+            line(&[
+                (15., 5.),
+                (15., 4.),
+                (14., 3.),
+                (5., 3.),
+                (3., 5.),
+                (3., 14.),
+                (4., 15.),
+                (5., 15.),
             ]);
         }
         Icon::Heart => line(&[

@@ -126,9 +126,10 @@ def linux():
     config = WORK / 'nfpm.yaml'
     config.write_text(Path('packaging/nfpm.yaml').read_text().replace('2.35)', f'2.{minimum})')
                       .replace('glibc >= 2.35', f'glibc >= 2.{minimum}'))
+    linux_x64 = OUT / 'CCloud-linux-x86_64'
     for package in ('deb', 'rpm'):
         run(tool, 'package', '--config', config, '--packager', package,
-            '--target', OUT / f'ccloud.{package}')
+            '--target', linux_x64.with_suffix(f'.{package}'))
     base = fetch(UPSTREAM + 'CCloud-1.0.4%2B5-linux.AppImage',
                  'dbc8a1e83cc4afb5e89f947f1604f8fd19e0ae1de747a9e55c418e55fe895d0e')
     # The pinned release contains a 944632-byte type-2 runtime followed by SquashFS.
@@ -153,7 +154,7 @@ def linux():
     squash = WORK / 'app.squashfs'
     run('mksquashfs', app, squash, '-all-root', '-noappend', '-comp', 'zstd',
         '-Xcompression-level', '14', '-b', '1M', '-processors', '3', '-no-progress')
-    image = OUT / 'CCloud-linux-x86_64.AppImage'
+    image = linux_x64.with_suffix('.AppImage')
     with image.open('wb') as dst, squash.open('rb') as src:
         dst.write(runtime)
         shutil.copyfileobj(src, dst)

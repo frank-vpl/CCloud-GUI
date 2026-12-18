@@ -4,6 +4,7 @@ use crate::{
     downloads::{Downloads, Status},
     images::Images,
     model::*,
+    playback_window::PlaybackWindow,
     player::{Command as Pc, Player},
     rtl::visual,
     ui::*,
@@ -52,16 +53,20 @@ struct Playing {
     return_page: Page,
     engine: Player,
     texture: Option<TextureHandle>,
-    fullscreen: bool,
+    window: PlaybackWindow,
     hud: crate::cinema::Hud,
     last_save: Instant,
     auto_advanced: bool,
 }
+mod transfers;
+use crate::toast::Toast;
 pub struct App {
+    persist: bool,
     lib: Library,
     api: Api,
     images: Images,
     downloads: Downloads,
+    transfers: transfers::Manager,
     tx: mpsc::Sender<ApiResponse>,
     rx: mpsc::Receiver<ApiResponse>,
     pending: HashMap<Target, (u64, Query)>,
@@ -86,7 +91,7 @@ pub struct App {
     last_search: String,
     search_changed: Instant,
     country_search: String,
-    toast: Option<(String, Instant)>,
+    toast: Option<Toast>,
     settings_changed: bool,
     light: bool,
     logo: TextureHandle,
@@ -115,11 +120,14 @@ impl App {
         );
         let (tx, rx) = mpsc::channel();
         let api = Api::new(&lib.preferences);
+        let downloads = Downloads::restore(&lib.pending_downloads);
         let mut s = Self {
+            persist: live,
             lib,
             images: Images::new(api.client.clone()),
             api,
-            downloads: Downloads::new(),
+            downloads,
+            transfers: Default::default(),
             tx,
             rx,
             pending: HashMap::new(),
@@ -169,11 +177,17 @@ impl App {
         palette(self.light)
     }
     fn say(&mut self, s: impl Into<String>) {
-        self.toast = Some((s.into(), Instant::now()));
+        self.toast = Some(Toast::new(s));
     }
     fn save(&mut self) {
+        self.lib.pending_downloads = self.downloads.pending();
+        // Headless previews and UI tests must leave the real library untouched.
+        if !self.persist {
+            return;
+        }
         if let Err(e) = self.lib.save() {
-            self.say(format!("Storage: {e}"));
+            let msg = self.tr("ذخیرهٔ اطلاعات ناموفق بود", "Could not save your library");
+            self.toast = Some(Toast::error(format!("{msg} · {e}")));
         }
     }
     fn req(&mut self, t: Target, q: Query, ctx: &Context) {
@@ -382,12 +396,7 @@ impl App {
             self.accept(first, &r.query, r.result);
         }
         self.images.tick(ctx);
-        let finished = self.downloads.tick(ctx);
-        if !finished.is_empty() {
-            self.lib.downloads.extend(finished);
-            self.save();
-            self.say(self.tr("دانلود تمام شد", "Download completed"));
-        }
+        self.poll_transfers(ctx);
         if self.search != self.last_search
             && self.search_changed.elapsed() >= Duration::from_millis(450)
             && self.page == Page::Search
@@ -409,7 +418,9 @@ impl App {
                 self.lib.remember(&pl.queue[pl.index], s.pos, s.duration);
                 self.lib.preferences.volume = s.volume;
                 self.lib.preferences.speed = s.speed;
-                let _ = self.lib.save();
+                if self.persist {
+                    let _ = self.lib.save();
+                }
                 pl.last_save = Instant::now();
             }
             if s.ended && !pl.auto_advanced {
@@ -417,7 +428,9 @@ impl App {
                 if s.duration > 0.0 {
                     self.lib
                         .remember(&pl.queue[pl.index], s.duration, s.duration);
-                    let _ = self.lib.save();
+                    if self.persist {
+                        let _ = self.lib.save();
+                    }
                 }
                 if self.lib.preferences.autoplay && pl.index + 1 < pl.queue.len() {
                     let index = pl.index + 1;
@@ -548,7 +561,15 @@ impl App {
         paint_line(
             ui.painter(),
             area,
-            self.page_name(pg),
+            if pg == Page::History && !fa {
+                if area.width() < 115. {
+                    "History"
+                } else {
+                    "Watch history"
+                }
+            } else {
+                self.page_name(pg)
+            },
             16.,
             selected,
             if selected { p.accent } else { p.text },
@@ -686,6 +707,10 @@ impl App {
                 self.page_name(self.page).into()
             };
             ui.label(display(&heading, 26., p.text));
+            if self.page == Page::Downloads {
+                self.transfer_toolbar(ui, p);
+                return;
+            }
             ui.with_layout(opposite(fa), |ui| {
                 let hint = self.tr("جست‌وجوی فیلم و سریال", "Find a movie or series");
                 let r = search_box(
@@ -799,8 +824,30 @@ impl App {
         }
     }
     fn toggle_favorite(&mut self, m: &Media) {
-        self.lib.toggle(m);
+        let added = self.lib.toggle(m);
+        let message = if added {
+            self.tr("به علاقه‌مندی‌ها اضافه شد", "Added to favorites")
+        } else {
+            self.tr("از علاقه‌مندی‌ها حذف شد", "Removed from favorites")
+        };
+        self.toast = Some(Toast::for_media(
+            message,
+            m,
+            self.lib.preferences.persian,
+            Icon::Heart,
+        ));
+        // A storage error replaces the confirmation instead of hiding the failure.
         self.save();
+    }
+    fn copy_details(&mut self, ctx: &Context, m: &Media) {
+        let fa = self.lib.preferences.persian;
+        ctx.copy_text(m.clipboard_text(fa));
+        self.toast = Some(Toast::for_media(
+            self.tr("متن کپی شد", "Text copied"),
+            m,
+            fa,
+            Icon::Copy,
+        ));
     }
     fn card(&mut self, ui: &mut Ui, m: &Media, w: f32, ctx: &Context) {
         let p = self.p();
@@ -879,7 +926,7 @@ impl App {
             17.,
             true,
             p.text,
-            edge(fa),
+            Align2::RIGHT_CENTER,
         );
         let meta = Rect::from_min_size(
             pos2(r.left() + 1., poster.bottom() + 36.),
@@ -907,7 +954,7 @@ impl App {
             &format!("{genre}   ·   {year}"),
             14.,
             p.muted,
-            edge(fa),
+            Align2::RIGHT_CENTER,
         );
         res.on_hover_text(visual(&m.title));
     }
@@ -1003,7 +1050,7 @@ impl App {
         }
     }
     fn spotlight(&mut self, ui: &mut Ui, ctx: &Context, m: &Media, detail: bool, total: usize) {
-        let fa = self.lib.preferences.persian;
+        let persian = self.lib.preferences.persian;
         let w = ui.available_width();
         let compact = w < 810.;
         let h = if compact {
@@ -1019,14 +1066,7 @@ impl App {
         let secondary = Color32::from_rgb(194, 207, 223);
         paint.rect_filled(r, 22, ink);
         let art = if compact { w * 0.74 } else { w * 0.66 };
-        let cover = Rect::from_min_size(
-            if fa {
-                r.min
-            } else {
-                pos2(r.right() - art, r.top())
-            },
-            vec2(art, h),
-        );
+        let cover = Rect::from_min_size(r.min, vec2(art, h));
         let tex = self
             .images
             .texture(m.backdrop())
@@ -1058,11 +1098,7 @@ impl App {
         .into_iter()
         .enumerate()
         {
-            let x = if fa {
-                cover.left() + t * art
-            } else {
-                cover.right() - t * art
-            };
+            let x = cover.left() + t * art;
             let a = if compact { alpha.max(125) } else { alpha };
             let col = Color32::from_rgba_unmultiplied(14, 21, 34, a);
             mesh.colored_vertex(pos2(x, r.top()), col);
@@ -1086,14 +1122,10 @@ impl App {
         } else {
             (w * 0.49).min(624.)
         };
-        let x = if fa {
-            r.right() - inset - bw
-        } else {
-            r.left() + inset
-        };
+        let x = r.right() - inset - bw;
         let y = r.top() + if compact { 17. } else { (h - 306.) / 2. + 7. };
         let row = |dy: f32, rh: f32| Rect::from_min_size(pos2(x, y + dy), vec2(bw, rh));
-        let title = m.display_title(fa);
+        let title = m.display_title(persian);
         let subtitle = if title != m.title {
             m.title.as_str()
         } else {
@@ -1111,7 +1143,7 @@ impl App {
             title_size,
             true,
             white,
-            edge(fa),
+            Align2::RIGHT_CENTER,
         );
         let d = if compact { 45. } else { 57. };
         paint_line(
@@ -1121,22 +1153,12 @@ impl App {
             16.,
             false,
             secondary,
-            edge(fa),
+            Align2::RIGHT_CENTER,
         );
         let facts = row(d + 35., 26.);
         let mut meta = facts;
         if m.imdb > 0. {
-            let chip = Rect::from_min_size(
-                pos2(
-                    if fa {
-                        facts.right() - 63.
-                    } else {
-                        facts.left()
-                    },
-                    facts.top(),
-                ),
-                vec2(63., 26.),
-            );
+            let chip = Rect::from_min_size(pos2(facts.right() - 63., facts.top()), vec2(63., 26.));
             paint.rect_filled(chip, 8, Color32::from_rgba_unmultiplied(252, 198, 78, 27));
             paint_line(
                 &paint,
@@ -1147,13 +1169,24 @@ impl App {
                 Color32::from_rgb(255, 211, 108),
                 Align2::CENTER_CENTER,
             );
-            if fa {
-                meta.max.x -= 77.;
-            } else {
-                meta.min.x += 77.;
-            }
+            meta.max.x -= 77.;
         }
-        paint_line(&paint, meta, &m.facts(fa), 15., false, white, edge(fa));
+        // Keep each value together, e.g. “100 min” beside Persian genres.
+        for (i, fact) in m.facts(persian).iter().enumerate() {
+            if i > 0 {
+                if meta.width() < 60. {
+                    break;
+                }
+                paint.circle_filled(meta.right_center() - vec2(12., 0.), 1.65, secondary);
+                meta.max.x -= 24.;
+            }
+            let width = paint
+                .layout_no_wrap(visual(fact), font(15., false), white)
+                .size()
+                .x;
+            paint_line(&paint, meta, fact, 15., false, white, Align2::RIGHT_CENTER);
+            meta.max.x -= width;
+        }
         let copy = m.story();
         for (i, line) in lines(&paint, &copy, bw, if compact { 14. } else { 16. }, 3)
             .iter()
@@ -1166,18 +1199,18 @@ impl App {
                 if compact { 14. } else { 16. },
                 false,
                 secondary,
-                edge(fa),
+                Align2::RIGHT_CENTER,
             );
         }
         let actions = Rect::from_min_size(
             pos2(x, r.bottom() - if compact { 64. } else { 77. }),
             vec2(bw, 47.),
         );
-        let mut child = ui.new_child(UiBuilder::new().max_rect(actions).layout(if fa {
-            Layout::right_to_left(Align::Center)
-        } else {
-            Layout::left_to_right(Align::Center)
-        }));
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .max_rect(actions)
+                .layout(Layout::right_to_left(Align::Center)),
+        );
         let fav = self.lib.favorite(m);
         let primary = if detail && m.series() {
             self.tr("قسمت‌ها", "Episodes")
@@ -1208,7 +1241,9 @@ impl App {
             } else if let Some(idx) = m.sources.iter().position(Source::valid) {
                 self.launch(vec![Self::make_movie(m, idx)], 0, ctx);
             } else {
-                self.say(self.tr("منبع پخش موجود نیست", "No playable source"));
+                self.toast = Some(Toast::error(
+                    self.tr("منبع پخش موجود نیست", "No playable source"),
+                ));
             }
         }
         let (save, resp) =
@@ -1231,14 +1266,7 @@ impl App {
         let heart = if compact {
             save.center()
         } else {
-            pos2(
-                if fa {
-                    save.right() - 24.
-                } else {
-                    save.left() + 24.
-                },
-                save.center().y,
-            )
+            pos2(save.right() - 24., save.center().y)
         };
         icon(
             &paint,
@@ -1255,7 +1283,7 @@ impl App {
         if !compact {
             paint_line(
                 &paint,
-                save.translate(vec2(if fa { -12. } else { 12. }, 0.)),
+                save.translate(vec2(-12., 0.)),
                 save_text,
                 15.,
                 true,
@@ -1267,10 +1295,7 @@ impl App {
             self.toggle_favorite(m);
         }
         if !detail && total > 1 {
-            let center = pos2(
-                if fa { r.left() + 73. } else { r.right() - 73. },
-                r.bottom() - 37.,
-            );
+            let center = pos2(r.left() + 73., r.bottom() - 37.);
             let nav = Rect::from_center_size(center, vec2(110., 36.));
             paint.rect_filled(nav, 18, Color32::from_black_alpha(155));
             for (i, delta) in [-1isize, 1].iter().enumerate() {
@@ -1290,7 +1315,7 @@ impl App {
                     Stroke::new(1.9_f32, if resp.hovered() { mint } else { white }),
                 ));
                 if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                    let step = if fa { -*delta } else { *delta };
+                    let step = -*delta;
                     self.hero_index =
                         (self.hero_index as isize + step).rem_euclid(total as isize) as usize;
                 }
@@ -1389,7 +1414,7 @@ impl App {
         let old = (self.genre, self.sort);
         let all_genres = visual(self.tr("همه ژانرها", "All genres"));
         ui.horizontal_wrapped(|ui| {
-            if country && button(ui, self.tr("همه کشورها", "← All countries"), p, false).clicked()
+            if country && button(ui, self.tr("همه کشورها", "All countries"), p, false).clicked()
             {
                 self.country = None;
                 self.pending.remove(&Target::List);
@@ -1613,20 +1638,20 @@ impl App {
             return;
         };
         let Some(location) = item.location() else {
-            self.say(self.tr("لینک پخش معتبر نیست", "Invalid playback source"));
+            self.toast = Some(Toast::error(
+                self.tr("لینک پخش معتبر نیست", "Invalid playback source"),
+            ));
             return;
         };
-        let back = if self.page == Page::Player {
-            self.playing
-                .as_ref()
-                .map(|p| p.return_page)
-                .unwrap_or(Page::Home)
+        // A retry inherits the existing window's placement without a fullscreen flash.
+        self.save_player();
+        let (back, window) = if let Some(previous) = self.playing.take() {
+            (previous.return_page, previous.window)
         } else {
-            self.page
+            let mut mode = PlaybackWindow::default();
+            mode.set(ctx, self.lib.preferences.fullscreen_on_play);
+            (self.page, mode)
         };
-        if self.playing.is_some() {
-            self.finish_player(ctx);
-        }
         let start = if self.lib.preferences.resume {
             self.lib.position(&item.key)
         } else {
@@ -1639,15 +1664,15 @@ impl App {
             return_page: back,
             engine,
             texture: None,
-            fullscreen: self.lib.preferences.fullscreen_on_play,
+            window,
             hud: Default::default(),
             last_save: Instant::now(),
             auto_advanced: false,
         });
         self.page = Page::Player;
-        if self.lib.preferences.fullscreen_on_play {
-            ctx.send_viewport_cmd(ViewportCommand::Fullscreen(true));
-        }
+        self.stream_dialog = false;
+        self.toast = None;
+        ctx.request_repaint();
     }
     fn save_player(&mut self) {
         if let Some(pl) = &self.playing {
@@ -1662,11 +1687,10 @@ impl App {
     }
     fn finish_player(&mut self, ctx: &Context) {
         self.save_player();
-        if let Some(pl) = self.playing.take() {
+        if let Some(mut pl) = self.playing.take() {
+            pl.window.set(ctx, false);
             self.page = pl.return_page;
-            if pl.fullscreen {
-                ctx.send_viewport_cmd(ViewportCommand::Fullscreen(false));
-            }
+            ctx.request_repaint();
         }
     }
     fn play_index(&mut self, index: usize, ctx: &Context) {
@@ -1699,7 +1723,9 @@ impl App {
     }
     fn download_source(&mut self, title: &str, src: &Source) {
         if !src.valid() {
-            self.say(self.tr("لینک معتبر نیست", "Invalid source URL"));
+            self.toast = Some(Toast::error(
+                self.tr("لینک معتبر نیست", "Invalid source URL"),
+            ));
             return;
         }
         let safe: String = title
@@ -1732,10 +1758,18 @@ impl App {
         ) {
             match self
                 .downloads
-                .add(title.into(), src.url.clone(), PathBuf::from(p))
+                .add(title.into(), src.url.clone(), PathBuf::from(p), src.label())
             {
-                Ok(()) => self.say(self.tr("به صف دانلود اضافه شد", "Added to downloads")),
-                Err(e) => self.say(e),
+                Ok(()) => {
+                    self.transfers.reset();
+                    self.toast = Some(Toast::action(
+                        self.tr("به صف دانلود اضافه شد", "Added to downloads"),
+                        title,
+                        Icon::Download,
+                    ));
+                    self.save();
+                }
+                Err(e) => self.toast = Some(Toast::error(e.message(self.lib.preferences.persian))),
             }
         }
     }
@@ -1753,7 +1787,7 @@ impl App {
                     16.,
                     true,
                     p.accent,
-                    edge(self.lib.preferences.persian),
+                    Align2::RIGHT_CENTER,
                 );
                 if ui
                     .add_enabled(
@@ -1782,29 +1816,11 @@ impl App {
                     .clicked()
                 {
                     ctx.copy_text(src.url.clone());
-                    self.say(self.tr("لینک کپی شد", "Link copied"));
-                }
-                if ui
-                    .add_enabled(
-                        src.valid(),
-                        Button::new(visual(self.tr("اشتراک لینک", "Share link"))),
-                    )
-                    .clicked()
-                {
-                    ctx.copy_text(format!("{title}\n{}\n{}", src.quality, src.url));
-                    self.say(self.tr("متن اشتراک‌گذاری کپی شد", "Share text copied"));
-                }
-                if ui.add_enabled(src.valid(), Button::new("VLC")).clicked() {
-                    let result = if cfg!(target_os = "macos") {
-                        std::process::Command::new("open")
-                            .args(["-a", "VLC", &src.url])
-                            .spawn()
-                    } else {
-                        std::process::Command::new("vlc").arg(&src.url).spawn()
-                    };
-                    if result.is_err() {
-                        self.say(self.tr("VLC پیدا نشد", "VLC is not installed or not on PATH"));
-                    }
+                    self.toast = Some(Toast::action(
+                        self.tr("لینک کپی شد", "Link copied"),
+                        title,
+                        Icon::Copy,
+                    ));
                 }
             });
         });
@@ -1818,7 +1834,6 @@ impl App {
         seasons: &[Season],
         mut selected: usize,
     ) {
-        let fa = self.lib.preferences.persian;
         let p = self.p();
         let mut expanded = self.detail.as_ref().and_then(|d| d.expanded);
         let mut refresh = false;
@@ -1829,7 +1844,7 @@ impl App {
                 p.text,
             ));
             if !self.busy(Target::Seasons) && !self.errors.contains_key(&Target::Seasons) {
-                ui.with_layout(opposite(fa), |ui| {
+                ui.with_layout(opposite(true), |ui| {
                     refresh = button(ui, self.tr("بازخوانی", "Refresh"), p, false).clicked();
                 });
             }
@@ -1898,13 +1913,7 @@ impl App {
                 continue;
             }
             let key = ui.id().with(("episode", m.id, selected, i));
-            let x = |offset: f32| {
-                if fa {
-                    r.right() - offset
-                } else {
-                    r.left() + offset
-                }
-            };
+            let x = |offset: f32| r.right() - offset;
             let region = |start: f32, end: f32, y: f32, h: f32| {
                 Rect::from_center_size(
                     pos2(x((start + end) / 2.), r.top() + y),
@@ -1920,11 +1929,7 @@ impl App {
                 49.,
                 40.,
             );
-            let last = if fa {
-                r.right() - actions.right() - 14.
-            } else {
-                actions.left() - r.left() - 14.
-            };
+            let last = r.right() - actions.right() - 14.;
             let main = region(0., last + 6., 49., 98.);
             let first = e.sources.iter().position(Source::valid);
             let press = ui.interact(
@@ -2001,7 +2006,7 @@ impl App {
                 19.,
                 true,
                 p.text,
-                edge(fa),
+                Align2::RIGHT_CENTER,
             );
             let mut tags = Vec::new();
             if let Some(time) = e.duration.as_deref().filter(|v| !v.trim().is_empty()) {
@@ -2032,7 +2037,7 @@ impl App {
                 14.,
                 false,
                 p.muted,
-                edge(fa),
+                Align2::RIGHT_CENTER,
             );
             paint.rect_filled(
                 actions,
@@ -2079,10 +2084,17 @@ impl App {
             if expanded == Some(i) {
                 ui.push_id(key, |ui| {
                     if !e.description.trim().is_empty() {
-                        paragraph(ui, &e.description, 15., p.muted, fa);
+                        paragraph(ui, &e.description, 15., p.muted, true);
                     }
+                    let show = m.display_title(self.lib.preferences.persian);
+                    let season_name = if season.title.trim().is_empty() {
+                        format!("{} {}", self.tr("فصل", "Season"), selected + 1)
+                    } else {
+                        season.title.clone()
+                    };
+                    let name = format!("{show} · {season_name} · {title}");
                     for (idx, src) in e.sources.iter().enumerate() {
-                        if self.source_row(ui, src, &format!("{} - {title}", m.title), ctx) {
+                        if self.source_row(ui, src, &name, ctx) {
                             play = Some(idx);
                         }
                     }
@@ -2100,6 +2112,12 @@ impl App {
         }
     }
     fn detail_view(&mut self, ui: &mut Ui, ctx: &Context) {
+        ui.with_layout(direction(true), |ui| {
+            ui.set_min_width(ui.available_width());
+            self.media_content(ui, ctx);
+        });
+    }
+    fn media_content(&mut self, ui: &mut Ui, ctx: &Context) {
         let Some(d) = &self.detail else {
             self.page = Page::Home;
             return;
@@ -2109,13 +2127,36 @@ impl App {
         let season = d.season;
         let back = d.return_page;
         let p = self.p();
-        if button(ui, self.tr("بازگشت", "← Back"), p, false).clicked() {
+        let copy = if m.series() {
+            self.tr("کپی متن سریال", "Copy series details")
+        } else {
+            self.tr("کپی متن فیلم", "Copy movie details")
+        };
+        let mut go_back = false;
+        let mut copy_clicked = false;
+        ui.horizontal(|ui| {
+            go_back = button(ui, self.tr("بازگشت", "Back"), p, false).clicked();
+            ui.with_layout(opposite(true), |ui| {
+                copy_clicked = button(ui, copy, p, false)
+                    .on_hover_text(visual(self.tr(
+                        "عنوان، مشخصات و توضیحات کامل",
+                        "Title, facts and full description",
+                    )))
+                    .clicked();
+            });
+        });
+        if go_back {
             self.page = back;
             return;
         }
+        if copy_clicked {
+            self.copy_details(ctx, &m);
+        }
         self.spotlight(ui, ctx, &m, true, 1);
+        if self.page != Page::Detail {
+            return;
+        }
         ui.add_space(14.);
-        let fa = self.lib.preferences.persian;
         if m.series() {
             self.episode_browser(ui, ctx, &m, &seasons, season);
             if self.page != Page::Detail {
@@ -2145,8 +2186,18 @@ impl App {
                     }
                     ui.horizontal_top(|ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(104., 29.), Sense::hover());
-                        paint_line(ui.painter(), r, title, 15., true, p.muted, edge(fa));
-                        ui.with_layout(direction(fa), |ui| paragraph(ui, value, 15., p.text, fa));
+                        paint_line(
+                            ui.painter(),
+                            r,
+                            title,
+                            15.,
+                            true,
+                            p.muted,
+                            Align2::RIGHT_CENTER,
+                        );
+                        ui.with_layout(direction(true), |ui| {
+                            paragraph(ui, value, 15., p.text, true)
+                        });
                     });
                 }
             });
@@ -2155,7 +2206,7 @@ impl App {
         if !m.series() {
             ui.label(rich(self.tr("کیفیت‌های موجود", "Available sources"), 23., p.text).strong());
             for (i, src) in m.sources.iter().enumerate() {
-                if self.source_row(ui, src, &m.title, ctx) {
+                if self.source_row(ui, src, m.display_title(self.lib.preferences.persian), ctx) {
                     self.launch(vec![Self::make_movie(&m, i)], 0, ctx);
                     return;
                 }
@@ -2181,7 +2232,7 @@ impl App {
             panel(p).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.label(rich(self.tr("درباره اثر", "Overview"), 22., p.text).strong());
-                paragraph(ui, &compact, 16., p.muted, fa);
+                paragraph(ui, &compact, 16., p.muted, true);
             });
         }
     }
@@ -2199,16 +2250,25 @@ impl App {
                         .and_then(|v| serde_json::from_slice::<Vec<Media>>(&v).ok())
                     {
                         Some(v) => {
-                            let count = v.len();
+                            let before = self.lib.favorites.len();
                             for m in v {
                                 if m.id > 0 && !self.lib.favorite(&m) {
                                     self.lib.favorites.push(m);
                                 }
                             }
+                            let count = self.lib.favorites.len() - before;
+                            self.say(if self.lib.preferences.persian {
+                                format!("{count} مورد به علاقه‌مندی‌ها اضافه شد")
+                            } else {
+                                format!("Imported {count} favorites")
+                            });
                             self.save();
-                            self.say(format!("Imported {count} favorites"));
                         }
-                        None => self.say("Invalid favorites JSON"),
+                        None => {
+                            self.toast = Some(Toast::error(
+                                self.tr("فایل علاقه‌مندی‌ها معتبر نیست", "Invalid favorites JSON"),
+                            ))
+                        }
                     }
                 }
             }
@@ -2221,7 +2281,13 @@ impl App {
                         .and_then(|b| std::fs::write(path, b).ok())
                     {
                         Some(_) => self.say(self.tr("ذخیره شد", "Exported favorites")),
-                        None => self.say("Could not export favorites"),
+                        None => {
+                            self.toast =
+                                Some(Toast::error(self.tr(
+                                    "ذخیرهٔ علاقه‌مندی‌ها ناموفق بود",
+                                    "Could not export favorites",
+                                )))
+                        }
                     }
                 }
             }
@@ -2234,6 +2300,7 @@ impl App {
                 ) == tinyfiledialogs::YesNo::Yes
             {
                 self.lib.favorites.clear();
+                self.say(self.tr("علاقه‌مندی‌ها پاک شدند", "Favorites cleared"));
                 self.save();
             }
         });
@@ -2280,10 +2347,9 @@ impl App {
                     .and_then(|m| self.images.texture(m.poster()));
                 let (rect, _) = ui.allocate_exact_size(vec2(58., 78.), Sense::hover());
                 picture(ui, rect, t.as_ref(), p, 8);
-                let fa = self.lib.preferences.persian;
                 ui.allocate_ui_with_layout(
                     vec2((ui.available_width() - 182.).max(150.), 82.),
-                    direction(fa),
+                    direction(true),
                     |ui| {
                         ui.set_max_width(ui.available_width());
                         ui.add(Label::new(display(&r.item.title, 17., p.text)).truncate());
@@ -2349,120 +2415,6 @@ impl App {
             for r in &h {
                 self.resume_row(ui, r, ctx);
             }
-        }
-    }
-    fn downloads_view(&mut self, ui: &mut Ui, ctx: &Context) {
-        let p = self.p();
-        let fa = self.lib.preferences.persian;
-        if self.downloads.jobs.is_empty() && self.lib.downloads.is_empty() {
-            self.empty(
-                ui,
-                Icon::Download,
-                self.tr("دانلودی ندارید", "No downloads"),
-                self.tr(
-                    "گزینه دانلود را در صفحه فیلم یا سریال انتخاب کنید.",
-                    "Choose Download from a movie or episode source.",
-                ),
-            );
-        }
-        let mut retry = None;
-        for job in &self.downloads.jobs {
-            panel(p).show(ui, |ui| {
-                ui.label(rich(&job.title, 18., p.text).strong());
-                label(ui, &job.path.to_string_lossy(), 12., p.muted);
-                match &job.status {
-                    Status::Queued => {
-                        label(ui, if fa { "در صف" } else { "Queued" }, 14., p.muted);
-                        if button(ui, if fa { "لغو" } else { "Cancel" }, p, false).clicked() {
-                            job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-                        }
-                    }
-                    Status::Running { bytes, total } => {
-                        label(
-                            ui,
-                            &format!(
-                                "{} / {}",
-                                bytes_text(*bytes),
-                                total.map(bytes_text).unwrap_or_else(|| "—".into())
-                            ),
-                            14.,
-                            p.muted,
-                        );
-                        if let Some(t) = total {
-                            ui.add(
-                                ProgressBar::new(
-                                    (*bytes as f64 / (*t).max(1) as f64).clamp(0., 1.) as f32,
-                                )
-                                .show_percentage()
-                                .fill(p.accent),
-                            );
-                        } else {
-                            ui.spinner();
-                        }
-                        if button(ui, if fa { "لغو" } else { "Cancel" }, p, false).clicked() {
-                            job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-                        }
-                    }
-                    Status::Done(n) => label(ui, &format!("✓ {}", bytes_text(*n)), 14., p.accent),
-                    Status::Failed(e) => {
-                        label(ui, e, 14., Color32::LIGHT_RED);
-                        if button(ui, if fa { "تلاش دوباره" } else { "Retry" }, p, false).clicked()
-                        {
-                            retry = Some((job.title.clone(), job.url.clone(), job.path.clone()));
-                        }
-                    }
-                    Status::Cancelled => {
-                        label(ui, if fa { "لغو شد" } else { "Cancelled" }, 14., p.muted);
-                        if button(ui, if fa { "تلاش دوباره" } else { "Retry" }, p, false).clicked()
-                        {
-                            retry = Some((job.title.clone(), job.url.clone(), job.path.clone()));
-                        }
-                    }
-                }
-            });
-        }
-        if let Some((t, u, p)) = retry {
-            if let Err(e) = self.downloads.add(t, u, p) {
-                self.say(e);
-            }
-        }
-        let completed = self.lib.downloads.clone();
-        if !completed.is_empty() {
-            ui.label(
-                rich(
-                    self.tr("فایل‌های دانلود شده", "Downloaded files"),
-                    22.,
-                    p.text,
-                )
-                .strong(),
-            );
-        }
-        for r in completed {
-            panel(p).show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(rich(&r.title, 17., p.text).strong());
-                    label(ui, &bytes_text(r.size), 13., p.muted);
-                    if button(ui, self.tr("▶ پخش", "▶ Play"), p, true).clicked() {
-                        self.open_local(r.path.clone(), ctx);
-                    }
-                    if button(ui, self.tr("پوشه", "Folder"), p, false).clicked() {
-                        if let Some(path) = r.path.parent() {
-                            let _ = open::that(path);
-                        }
-                    }
-                    if icon_button(
-                        ui,
-                        Icon::Close,
-                        self.tr("حذف از فهرست (بدون حذف فایل)", "Remove record (keep file)"),
-                        p,
-                    )
-                    .clicked()
-                    {
-                        self.lib.downloads.retain(|x| x.path != r.path);
-                        self.save();
-                    }
-                });
-            });
         }
     }
     fn settings(&mut self, ui: &mut Ui, ctx: &Context) {
@@ -2621,12 +2573,15 @@ impl App {
                     changed = true;
                     self.say(t("تنظیمات ذخیره شد", "Connection settings saved"));
                 } else {
-                    self.say("Enter a valid HTTP(S) API URL");
+                    self.toast = Some(Toast::error(t(
+                        "نشانی معتبر برای سرویس وارد کنید",
+                        "Enter a valid HTTP(S) API URL",
+                    )));
                 }
             }
         });
         panel(p).show(ui, |ui| {
-            ui.label(display("CCloud 2.2.1   ·   by Hossein Pira", 22., p.text));
+            ui.label(display("CCloud 2.2.3   ·   by Hossein Pira", 22., p.text));
             label(ui, "Rust · egui · libmpv · MIT", 15., p.accent);
             label(
                 ui,
@@ -2674,7 +2629,9 @@ impl App {
     }
     fn open_local(&mut self, path: PathBuf, ctx: &Context) {
         if !path.is_file() {
-            self.say("File no longer exists");
+            self.toast = Some(Toast::error(
+                self.tr("فایل پیدا نشد", "File no longer exists"),
+            ));
             return;
         }
         let title = path
@@ -2748,7 +2705,9 @@ impl App {
                     if valid_url(self.stream_url.trim()) {
                         action = Some(Err(self.stream_url.trim().to_owned()));
                     } else {
-                        self.toast = Some(("Invalid HTTP(S) URL".into(), Instant::now()));
+                        self.toast = Some(Toast::error(
+                            self.tr("نشانی اینترنتی معتبر نیست", "Invalid HTTP(S) URL"),
+                        ));
                     }
                 }
                 host.advance_cursor_after_rect(ui.min_rect());
@@ -2789,6 +2748,7 @@ impl App {
             self.page = Page::Home;
             return;
         };
+        pl.engine.resize(ui.max_rect().size());
         let s = pl.engine.snapshot();
         let response = pl.hud.show(
             ui,
@@ -2798,7 +2758,7 @@ impl App {
                 index: pl.index,
                 texture: pl.texture.as_ref(),
                 prefs: &mut self.lib.preferences,
-                fullscreen: &mut pl.fullscreen,
+                window: &mut pl.window,
             },
         );
         let send = |c| pl.engine.send(c);
@@ -2809,7 +2769,9 @@ impl App {
         let switch = response.switch;
         let quality = response.quality;
         if response.save {
-            let _ = self.lib.save();
+            if self.persist {
+                let _ = self.lib.save();
+            }
         }
         if let Some(i) = quality {
             pl.queue[pl.index].source_index = i;
@@ -2840,37 +2802,45 @@ pub(crate) fn clock(v: f64) -> String {
         format!("{:02}:{:02}", s / 60, s % 60)
     }
 }
-fn bytes_text(n: u64) -> String {
-    if n >= 1024 * 1024 * 1024 {
-        format!("{:.2} GB", n as f64 / 1073741824.)
-    } else {
-        format!("{:.1} MB", n as f64 / 1048576.)
-    }
-}
 impl App {
     fn draw(&mut self, ctx: &Context) {
         self.light = apply_theme(ctx, self.lib.preferences.theme);
         self.poll(ctx);
+        if let Some(pl) = &mut self.playing {
+            pl.window.sync(ctx);
+            if !pl.window.fullscreen {
+                self.top(ctx);
+                self.resize_edges(ctx);
+            }
+            CentralPanel::default()
+                .frame(Frame::NONE.fill(Color32::BLACK))
+                .show(ctx, |ui| self.player_view(ui, ctx));
+        } else {
+            self.catalog_view(ctx);
+        }
+        if self.playing.is_some()
+            || self.busy(Target::List)
+            || self
+                .downloads
+                .jobs
+                .iter()
+                .any(|j| j.status.active() || j.status == Status::Queued)
+        {
+            ctx.request_repaint_after(Duration::from_millis(120));
+        }
+        if ctx.input(|i| i.viewport().close_requested()) {
+            self.save_player();
+            self.save();
+        }
+    }
+    fn catalog_view(&mut self, ctx: &Context) {
         let p = self.p();
-        let fullscreen = self.playing.as_ref().is_some_and(|pl| pl.fullscreen);
-        if !fullscreen {
-            self.top(ctx);
-            self.resize_edges(ctx);
-        }
-        if self.page != Page::Player {
-            self.sidebar(ctx);
-        }
+        self.top(ctx);
+        self.resize_edges(ctx);
+        self.sidebar(ctx);
         CentralPanel::default()
-            .frame(
-                Frame::new()
-                    .fill(p.bg)
-                    .inner_margin(Margin::same(if self.page == Page::Player { 0 } else { 24 })),
-            )
+            .frame(Frame::new().fill(p.bg).inner_margin(Margin::same(24)))
             .show(ctx, |ui| {
-                if self.page == Page::Player {
-                    self.player_view(ui, ctx);
-                    return;
-                }
                 let pg = self.page;
                 ui.with_layout(direction(self.lib.preferences.persian), |ui| {
                     ui.set_min_width(ui.available_width());
@@ -2907,45 +2877,39 @@ impl App {
                 });
             });
         self.images.tick(ctx);
-        self.open_dialog(ctx);
-        if let Some((msg, time)) = &self.toast {
-            if time.elapsed() < Duration::from_secs(5) {
-                Area::new(Id::new("toast"))
-                    .anchor(Align2::CENTER_BOTTOM, vec2(0., -24.))
-                    .order(Order::Foreground)
-                    .show(ctx, |ui| {
-                        Frame::new()
-                            .fill(p.raised)
-                            .stroke(Stroke::new(1.0_f32, p.accent))
-                            .corner_radius(12)
-                            .inner_margin(14)
-                            .show(ui, |ui| {
-                                label(ui, msg, 15., p.text);
-                            });
-                    });
-                ctx.request_repaint_after(Duration::from_millis(500));
-            } else {
+        if self.playing.is_none() {
+            self.open_dialog(ctx);
+        }
+        if self.playing.is_some() {
+            // A click can start playback inside a nested scroll area after the
+            // catalog has already drawn. Never present those shapes while resizing.
+            ctx.request_discard("switch from catalog to playback");
+            if !ctx.will_discard() {
+                ctx.layer_painter(LayerId::new(
+                    Order::Foreground,
+                    Id::new("player-transition"),
+                ))
+                .rect_filled(ctx.screen_rect(), 0, Color32::BLACK);
+            }
+            return;
+        }
+        if let Some(toast) = &self.toast {
+            if !toast.show(ctx, p, self.lib.preferences.persian) {
                 self.toast = None;
             }
-        }
-        if self.playing.is_some()
-            || self.busy(Target::List)
-            || self
-                .downloads
-                .jobs
-                .iter()
-                .any(|j| matches!(j.status, Status::Running { .. } | Status::Queued))
-        {
-            ctx.request_repaint_after(Duration::from_millis(120));
-        }
-        if ctx.input(|i| i.viewport().close_requested()) {
-            self.save_player();
-            self.save();
         }
     }
 }
 
 impl eframe::App for App {
+    fn clear_color(&self, _: &Visuals) -> [f32; 4] {
+        // Keep all newly exposed pixels opaque during native window resizes.
+        if self.playing.is_some() {
+            [0., 0., 0., 1.]
+        } else {
+            Rgba::from(self.p().bg).to_array()
+        }
+    }
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.draw(ctx);
     }
@@ -2989,6 +2953,141 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn mock_movie() -> Media {
+        Media {
+            id: 8,
+            kind: "movie".into(),
+            title: "Night 12".into(),
+            description: "نام پارسی: شب دوازدهم\nخلاصه داستان: اتاق ۱۲\nخط پایانی متن".into(),
+            year: 2026,
+            imdb: 8.2,
+            sources: vec![Source {
+                url: "https://example.org/private.mp4".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn favorite_toasts_and_plain_clipboard() {
+        let m = mock_movie();
+        for fa in [true, false] {
+            let ctx = Context::default();
+            let mut app = App::from_context(&ctx, Library::default(), false);
+            app.lib.preferences.persian = fa;
+            for added in [true, false] {
+                app.toggle_favorite(&m);
+                assert_eq!(app.lib.favorite(&m), added);
+                let toast = app.toast.as_ref().unwrap();
+                assert_eq!(toast.detail, m.display_title(fa));
+                assert_eq!(
+                    toast.message,
+                    match (fa, added) {
+                        (true, true) => "به علاقه‌مندی‌ها اضافه شد",
+                        (true, false) => "از علاقه‌مندی‌ها حذف شد",
+                        (false, true) => "Added to favorites",
+                        (false, false) => "Removed from favorites",
+                    }
+                );
+            }
+            app.toast.as_mut().unwrap().started -= Duration::from_secs(4);
+            let _ = ctx.run(RawInput::default(), |ctx| app.draw(ctx));
+            assert!(app.toast.is_none());
+            let output = ctx.run(RawInput::default(), |ctx| app.copy_details(ctx, &m));
+            let copied = output
+                .platform_output
+                .commands
+                .iter()
+                .find_map(|command| match command {
+                    egui::OutputCommand::CopyText(text) => Some(text),
+                    _ => None,
+                })
+                .expect("egui must issue a real clipboard command");
+            assert!(copied.starts_with(m.display_title(fa)) && copied.contains("Night 12"));
+            assert!(copied.contains("2026") && copied.contains("IMDb 8.2"));
+            assert!(copied.ends_with(&m.description));
+            assert!(!copied.contains("private.mp4"));
+        }
+    }
+
+    // Exercise the real frame routing and renderer, first at the maximized
+    // work-area size from the report and then at full monitor dimensions.
+    #[test]
+    fn movie_covers_every_row_after_fullscreen_resize() {
+        let ctx = Context::default();
+        let mut app = App::from_context(&ctx, Library::default(), false);
+        let mut renderer = crate::qa::Renderer::default();
+        let view = |time: f64, h: f32, fullscreen: bool| {
+            let mut input = RawInput {
+                time: Some(time),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1920., h))),
+                ..Default::default()
+            };
+            let window = input.viewports.get_mut(&ViewportId::ROOT).unwrap();
+            window.fullscreen = Some(fullscreen);
+            window.maximized = Some(!fullscreen);
+            window.monitor_size = Some(vec2(1920., 1080.));
+            input
+        };
+        let home = ctx.run(view(0., 1020., false), |ctx| app.draw(ctx));
+        let _ = renderer.render(&ctx, home, 1920, 1020);
+        let color = Color32::from_rgb(44, 153, 113);
+        let tex = ctx.load_texture(
+            "solid video",
+            ColorImage::new([16, 9], color),
+            TextureOptions::LINEAR,
+        );
+        let movie = mock_movie();
+        app.page = Page::Player;
+        app.playing = Some(Playing {
+            queue: vec![App::make_movie(&movie, 0)],
+            index: 0,
+            return_page: Page::Home,
+            engine: Player::fixture(),
+            texture: Some(tex),
+            window: PlaybackWindow::default(),
+            hud: Default::default(),
+            last_save: Instant::now(),
+            auto_advanced: false,
+        });
+        // Even a pending dialog and toast must never be composited over playback.
+        app.stream_dialog = true;
+        app.say("catalog notification");
+        let entry = ctx.run(view(0.1, 1020., false), |ctx| {
+            app.playing.as_mut().unwrap().window.set(ctx, true);
+            app.draw(ctx);
+        });
+        let _ = renderer.render(&ctx, entry, 1920, 1020);
+        let frame = ctx.run(view(4., 1080., true), |ctx| app.draw(ctx));
+        let image = renderer.render(&ctx, frame, 1920, 1080);
+        for (x, y, pixel) in image.enumerate_pixels() {
+            assert!(
+                pixel
+                    .0
+                    .into_iter()
+                    .zip(color.to_array())
+                    .all(|(a, b)| a.abs_diff(b) <= 2),
+                "non-video pixel at {x},{y}: {pixel:?}"
+            );
+        }
+        let mut exit = view(4.5, 1080., true);
+        exit.events.push(Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        let out = ctx.run(exit, |ctx| app.draw(ctx));
+        assert!(out.viewport_output[&ViewportId::ROOT]
+            .commands
+            .contains(&ViewportCommand::Fullscreen(false)));
+        assert!(app.page == Page::Player);
+        app.finish_player(&ctx);
+        assert!(app.playing.is_none() && app.page == Page::Home);
+    }
+
     #[test]
     fn first_frame_uses_saved_palette_and_bundled_fonts() {
         use egui::Theme as Native;
@@ -3119,7 +3218,12 @@ mod tests {
         ));
         app.open_detail(media, &ctx);
         let mut renderer = crate::qa::Renderer::default();
-        for (w, h, open) in [(1440, 1000, None), (860, 720, Some(0))] {
+        for (w, h, open, fa) in [
+            (1440, 1000, None, true),
+            (860, 720, Some(0), true),
+            (1320, 1140, Some(0), false),
+        ] {
+            app.lib.preferences.persian = fa;
             app.detail.as_mut().unwrap().expanded = open;
             let input = RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(w as f32, h as f32))),
@@ -3238,5 +3342,37 @@ mod tests {
             .render(&ctx, out, 1440, 960)
             .save(root.join("detail-preview.png"))
             .unwrap();
+        let m = app.home_movies[0].clone();
+        for name in ["favorite-add", "favorite-remove"] {
+            app.toggle_favorite(&m);
+            for _ in 0..3 {
+                let out = ctx.run(input(), |ctx| app.draw(ctx));
+                renderer
+                    .render(&ctx, out, 1440, 960)
+                    .save(root.join(format!("{name}.png")))
+                    .unwrap();
+            }
+        }
+        app.lib.preferences.persian = false;
+        app.lib.preferences.theme = Theme::Light;
+        let mut m = m.clone();
+        m.sources.truncate(1);
+        app.detail.as_mut().unwrap().media = m;
+        app.toast = Some(Toast::action(
+            "Movie details copied",
+            "Soul Patrol · گشت روح",
+            Icon::Copy,
+        ));
+        let input = || RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1250., 1450.))),
+            ..Default::default()
+        };
+        for _ in 0..3 {
+            let out = ctx.run(input(), |ctx| app.draw(ctx));
+            renderer
+                .render(&ctx, out, 1250, 1450)
+                .save(root.join("english-rtl.png"))
+                .unwrap();
+        }
     }
 }
