@@ -1,5 +1,8 @@
+
 name: CCloud • Build all platforms
+
 run-name: CCloud ${{ inputs.version }} • Windows + Linux + macOS
+
 on:
   workflow_dispatch:
     inputs:
@@ -15,12 +18,14 @@ on:
         default: '2.2.0'
 
       publish:
-        description: 'Publish a new GitHub release'
+        description: 'Publish a new GitHub release after all packages pass'
         required: true
         type: boolean
         default: false
+
 permissions:
   contents: read
+
 concurrency:
   group: ccloud-${{ github.workflow }}-${{ inputs.version }}
   cancel-in-progress: false
@@ -28,17 +33,21 @@ concurrency:
 jobs:
   prepare:
     runs-on: ubuntu-24.04
+
     outputs:
       version: ${{ steps.validate.outputs.version }}
+
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
       - name: Validate version before allocating build runners
         id: validate
         env:
           REQUESTED: ${{ inputs.version }}
         run: python3 scripts/version.py --check -- "$REQUESTED"
+
       - name: Protect existing tags
         if: inputs.publish
         env:
@@ -53,15 +62,21 @@ jobs:
   build:
     name: ${{ matrix.name }} • ${{ needs.prepare.outputs.version }}
     needs: prepare
+
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: Windows-x64, os: windows-2022 }
-          - { name: Linux-x64, os: ubuntu-24.04 }
-          - { name: macOS-Universal, os: macos-15 }
+          - name: Windows-x64
+            os: windows-2022
+          - name: Linux-x64
+            os: ubuntu-24.04
+          - name: macOS-Universal
+            os: macos-15
+
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       CARGO_PROFILE_RELEASE_LTO: 'false'
@@ -70,30 +85,52 @@ jobs:
       CARGO_TERM_COLOR: always
       MACOSX_DEPLOYMENT_TARGET: '11.0'
       CCLOUD_DOWNLOAD_TEST: "1"
+
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
+
       - uses: Swatinem/rust-cache@v2
+
       - name: Stamp application and package versions
         shell: bash
         run: python scripts/version.py "$VERSION"
+
       - name: Linux prerequisites
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libxcb-shape0-dev libxcb-xfixes0-dev imagemagick squashfs-tools libmpv2 ffmpeg
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libwayland-dev \
+            libgl1-mesa-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            imagemagick \
+            squashfs-tools \
+            libmpv2 \
+            ffmpeg
+
           ffmpeg -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 -t 9 -c:v libx264 -pix_fmt yuv420p "$RUNNER_TEMP/movie.mp4"
+
           ffmpeg -loglevel error -f lavfi -i color=black:s=640x360:r=24 -t 15 -pix_fmt yuv420p -c:v libx264 "$RUNNER_TEMP/color.mp4"
+
           printf '1\n00:00:00,000 --> 00:00:14,000\nCCloud subtitle test\n' > "$RUNNER_TEMP/color.srt"
+
           echo "CCLOUD_SUBTITLE_TEST_FILE=$RUNNER_TEMP/color.mp4" >> "$GITHUB_ENV"
           echo "CCLOUD_PLAYER_TEST_FILE=$RUNNER_TEMP/movie.mp4" >> "$GITHUB_ENV"
+
       - name: Windows installer tools and resource compiler
         if: runner.os == 'Windows'
         shell: pwsh
@@ -102,26 +139,36 @@ jobs:
             choco install nsis -y --no-progress
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-          $rc = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\rc.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+
+          $rc = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\rc.exe' |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+
           if (!$rc) { throw 'Windows SDK resource compiler missing' }
+
           $rc.Directory.FullName | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
           'C:\Program Files\7-Zip' | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
+
       - name: Format and tests
         run: |
           cargo fmt --all -- --check
           cargo test --locked
         shell: bash
+
       - name: Build Windows or Linux
         if: runner.os != 'macOS'
         run: cargo build --locked --release
+
       - name: Build both macOS slices
         if: runner.os == 'macOS'
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           cargo build --release --locked --target aarch64-apple-darwin
           cargo build --release --locked --target x86_64-apple-darwin
+
       - name: Package native app and media engine
         run: python scripts/package.py
+
       - uses: actions/upload-artifact@v4
         with:
           name: CCloud-${{ env.VERSION }}-${{ matrix.name }}
@@ -132,25 +179,37 @@ jobs:
   assemble:
     needs: [prepare, build]
     runs-on: ubuntu-24.04
+
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
+
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
       - uses: actions/download-artifact@v4
         with:
           pattern: CCloud-*
           path: dist
           merge-multiple: true
+
       - name: Verify the eight files and archive the versioned source
         run: |
           python3 scripts/version.py "$VERSION"
           python3 scripts/verify.py dist
+
           git add -u
-          git archive --format=zip --prefix="CCloud-$VERSION/" -o "dist/CCloud-$VERSION-source.zip" "$(git write-tree)"
+
+          git archive --format=zip \
+            --prefix="CCloud-$VERSION/" \
+            -o "dist/CCloud-$VERSION-source.zip" \
+            "$(git write-tree)"
+
           (cd dist && sha256sum ./* > SHA256SUMS.txt)
+
           echo "CCloud $VERSION • 8 verified packages + source + SHA-256" >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/upload-artifact@v4
         with:
           name: Release-${{ env.VERSION }}
@@ -162,18 +221,23 @@ jobs:
     needs: [prepare, assemble]
     if: inputs.publish
     runs-on: ubuntu-24.04
+
     permissions:
       contents: write
+
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: Release-${{ needs.prepare.outputs.version }}
           path: release
+
       - name: Create a new release on the selected commit
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          gh release create "v$VERSION" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          gh release create "v$VERSION" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
             --title "CCloud $VERSION • by Hossein Pira" \
             --notes "Windows x64, Linux x64 and macOS Universal. Includes portable editions, source and SHA-256 checksums. Windows is unsigned. macOS is ad-hoc signed and not notarized."
