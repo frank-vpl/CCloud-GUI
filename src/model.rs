@@ -11,6 +11,10 @@ fn text_or_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Er
     }
 }
 
+fn url_or_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(web_url(&text_or_empty(d)?))
+}
+
 // Decode nested records independently so a malformed source cannot discard
 // the enclosing episode or an entire season.
 fn records<'de, T: serde::de::DeserializeOwned, D: serde::Deserializer<'de>>(
@@ -82,7 +86,7 @@ pub struct Source {
     #[serde(rename = "type")]
     #[serde(deserialize_with = "text_or_empty")]
     pub kind: String,
-    #[serde(deserialize_with = "text_or_empty")]
+    #[serde(deserialize_with = "url_or_empty")]
     pub url: String,
 }
 impl Source {
@@ -133,8 +137,20 @@ fn is_latin_letter(c: char) -> bool {
                 | 0xFF41..=0xFF5A
         )
 }
+// Some CDN file names contain characters that must be percent-encoded in a
+// URL path (for example "[01]episode.mkv"); encode them so links stay usable.
+pub fn web_url(s: &str) -> String {
+    s.replace('[', "%5B")
+        .replace(']', "%5D")
+        .replace('{', "%7B")
+        .replace('}', "%7D")
+        .replace('|', "%7C")
+        .replace('^', "%5E")
+        .replace('`', "%60")
+        .replace(' ', "%20")
+}
 pub fn valid_url(s: &str) -> bool {
-    url::Url::parse(s).is_ok_and(|u| {
+    url::Url::parse(&web_url(s)).is_ok_and(|u| {
         matches!(u.scheme(), "https" | "http")
             && u.host_str().is_some()
             && u.username().is_empty()
@@ -463,6 +479,11 @@ mod tests {
     #[test]
     fn source_validation() {
         assert!(valid_url("https://example.org/movie.mp4"));
+        assert!(valid_url("http://cdn.example.org/[01]episode.mkv"));
+        assert_eq!(
+            web_url("http://cdn.example.org/[01]episode.mkv"),
+            "http://cdn.example.org/%5B01%5Depisode.mkv"
+        );
         assert!(!valid_url("file:///etc/passwd"));
         assert!(!valid_url("https://user:pass@example.org"));
     }
