@@ -240,7 +240,7 @@ impl Engine {
                     "libmpv.dylib",
                 ]
             } else {
-                vec!["libmpv.so.2", "libmpv.so"]
+                vec!["libmpv.so.2", "libmpv.so.1", "libmpv.so"]
             };
             if let Ok(exe) = std::env::current_exe() {
                 if let Some(dir) = exe.parent() {

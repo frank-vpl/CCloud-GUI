@@ -51,7 +51,7 @@ jobs:
       matrix:
         include:
           - { name: Windows-x64, os: windows-2022 }
-          - { name: Linux-x64, os: ubuntu-24.04 }
+          - { name: Linux-x64, os: ubuntu-22.04 }
           - { name: macOS-Universal, os: macos-15 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -81,7 +81,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libxcb-shape0-dev libxcb-xfixes0-dev imagemagick squashfs-tools libmpv2 ffmpeg
+          sudo apt-get install -y --no-install-recommends libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libxcb-shape0-dev libxcb-xfixes0-dev imagemagick squashfs-tools libmpv1 ffmpeg
       - name: Windows resource compiler and archive tools
         if: runner.os == 'Windows'
         shell: pwsh

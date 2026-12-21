@@ -98,7 +98,7 @@ Version stamping updates the build checkout, Cargo lockfile, app label, installe
 
 **Windows** — Install for the current user or extract the entire portable ZIP into a writable folder. Keep the two DLLs beside the executable. The portable marker is `portable.flag`. The installer includes an uninstaller.
 
-**Linux** — Install a DEB or RPM with the distribution's package manager so that it can resolve libmpv and the desktop dependencies. The AppImage and tar archive include the media libraries from the pinned upstream AppImage. These target glibc 2.39 or later. Older environments need a compatible libmpv and may require a local rebuild. The AppImage can run without FUSE through extraction.
+**Linux** — Install a DEB or RPM with the distribution's package manager so that it can resolve libmpv and the desktop dependencies. Linux builds target glibc 2.35 or later, so Debian 12 and Ubuntu 22.04 or newer are supported. The AppImage and tar archive include media libraries from the pinned upstream AppImage for glibc 2.39 or later; on older systems they automatically fall back to the system libmpv (install the `libmpv2` or `libmpv1` package). The AppImage can run without FUSE through extraction.
 
 ```bash
 chmod +x CCloud-linux-x86_64.AppImage
@@ -172,7 +172,7 @@ cargo run --release --locked
 | Platform | Local prerequisites | Package from a clean checkout |
 | --- | --- | --- |
 | Windows x64 | Visual Studio Desktop C++, Windows SDK, 7-Zip, curl, NSIS 3 and Python in a Developer PowerShell | `./scripts/build.ps1` |
-| Ubuntu 24.04 x64 | Packages below, Python 3.11+, Rust | `bash scripts/build.sh` |
+| Ubuntu 22.04 x64 | Packages below, Python 3.11+, Rust | `bash scripts/build.sh` |
 | macOS | Xcode command line tools, rustup, zip, curl and Python 3.11+ | `bash scripts/build.sh` |
 
 ```bash

@@ -24,7 +24,7 @@ overrides:
   deb:
     depends:
       - libc6 (>= 2.35)
-      - libmpv2
+      - libmpv2 | libmpv1
       - libxkbcommon0
       - libgl1
       - zenity
