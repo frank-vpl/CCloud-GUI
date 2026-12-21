@@ -278,7 +278,7 @@ dependencies = [
 
 [[package]]
 name = "ccloud"
-version = "2.2.4"
+version = "2.2.5"
 dependencies = [
  "dirs",
  "eframe",

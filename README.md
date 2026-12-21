@@ -22,7 +22,7 @@
 
 در «دانلودها» می‌توانید یک دانلود یا همهٔ دانلودها را متوقف کنید و ادامه دهید. بعد از باز کردن دوبارهٔ برنامه، دانلودهای نیمه‌کاره در حالت توقف می‌مانند. اگر سرور ادامهٔ دانلود را پشتیبانی نکند، دریافت فایل از ابتدا شروع می‌شود. برای فایل کامل، «حذف از فهرست» فایل را نگه می‌دارد و «پاک کردن فایل» آن را برای همیشه از دیسک حذف می‌کند.
 
-برای ساخت همهٔ نسخه‌ها، محتوای کامل سورس را با پوشهٔ مخفی <code>.github</code> در ریشهٔ مخزن قرار دهید. پس از ورود فایل گردش کار به شاخهٔ پیش‌فرض، در بخش <b>Actions</b> گزینهٔ <b>CCloud • Build all platforms</b> و سپس <b>Run workflow</b> را انتخاب کنید. شمارهٔ نسخه، مثلاً <code>2.2.4</code>، را بنویسید. با خاموش بودن گزینهٔ <code>publish</code> خروجی‌ها فقط در قسمت <b>Artifacts</b> همان اجرا قرار می‌گیرند.
+برای ساخت همهٔ نسخه‌ها، محتوای کامل سورس را با پوشهٔ مخفی <code>.github</code> در ریشهٔ مخزن قرار دهید. پس از ورود فایل گردش کار به شاخهٔ پیش‌فرض، در بخش <b>Actions</b> گزینهٔ <b>CCloud • Build all platforms</b> و سپس <b>Run workflow</b> را انتخاب کنید. شمارهٔ نسخه، مثلاً <code>2.2.5</code>، را بنویسید. با خاموش بودن گزینهٔ <code>publish</code> خروجی‌ها فقط در قسمت <b>Artifacts</b> همان اجرا قرار می‌گیرند.
 
 </div>
 
@@ -80,7 +80,7 @@ The repository includes [the manual workflow](.github/workflows/build.yaml), [ve
 
 1. Put the files in the root of your GitHub repository. The default branch must contain the workflow. Enable GitHub Actions if it is disabled.
 2. Go to **Actions → CCloud • Build all platforms → Run workflow** and select a trusted branch.
-3. Enter a version such as `2.2.4` or `v2.2.4`. The inputs accept a major number from 1 to 9999, then two components from 0 to 99 without leading zeros.
+3. Enter a version such as `2.2.5` or `v2.2.5`. The inputs accept a major number from 1 to 9999, then two components from 0 to 99 without leading zeros.
 4. Leave **Publish** off to keep outputs in the run’s artifact list. Turn it on only to create a new tag and GitHub release. The publish job uses the built-in GitHub token and needs permission to write repository contents. Use a fresh tag.
 5. Download the operating-system artifact you need or the combined **Release-VERSION** artifact. The latter includes all eight packages, a versioned source ZIP and SHA-256 checksums. Extract the outer Actions ZIP before opening a package.
 

@@ -2582,7 +2582,7 @@ impl App {
             }
         });
         panel(p).show(ui, |ui| {
-            ui.label(display("CCloud 2.2.4   ·   by Hossein Pira", 22., p.text));
+            ui.label(display("CCloud 2.2.5   ·   by Hossein Pira", 22., p.text));
             label(ui, "Rust · egui · libmpv · MIT", 15., p.accent);
             label(
                 ui,
