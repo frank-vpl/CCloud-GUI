@@ -27,6 +27,12 @@ overrides:
       - libmpv2 | libmpv1
       - libxkbcommon0
       - libgl1
+      - libx11-6
+      - libxcursor1
+      - libxi6
+      - libxrandr2
+      - libwayland-client0
+      - libxcb1
       - zenity
       - ca-certificates
   rpm:
@@ -35,5 +41,11 @@ overrides:
       - libmpv.so.2()(64bit)
       - libxkbcommon
       - mesa-libGL
+      - libX11
+      - libXcursor
+      - libXi
+      - libXrandr
+      - libwayland-client
+      - libxcb
       - zenity
       - ca-certificates
