@@ -33,9 +33,17 @@ fn main() -> eframe::Result<()> {
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
-    eframe::run_native(
+    let result = eframe::run_native(
         "CCloud GUI",
         opts,
         Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
-    )
+    );
+    if let Err(error) = &result {
+        let log = std::env::temp_dir().join("ccloud-error.log");
+        let _ = std::fs::write(
+            &log,
+            format!("CCloud {} failed to start: {error}\n", env!("CARGO_PKG_VERSION")),
+        );
+    }
+    result
 }

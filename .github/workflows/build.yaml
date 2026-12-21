@@ -126,6 +126,10 @@ jobs:
             grep -Fx "$case_name: test" "$RUNNER_TEMP/ccloud-tests.txt"
             cargo test --locked --release --bin ccloud -- --exact "$case_name" --test-threads=1 --nocapture
           done
+      - name: Static C runtime on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: '"RUSTFLAGS=-C target-feature=+crt-static" | Out-File $env:GITHUB_ENV -Append -Encoding utf8'
       - name: Build Windows or Linux
         if: runner.os != 'macOS'
         run: cargo build --locked --release
