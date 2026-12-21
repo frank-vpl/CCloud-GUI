@@ -74,6 +74,8 @@ jobs:
         with:
           components: rustfmt
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.os }}
       - name: Stamp application and package versions
         shell: bash
         run: python scripts/version.py "$VERSION"
