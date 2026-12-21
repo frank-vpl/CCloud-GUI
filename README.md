@@ -1,92 +1,118 @@
-<div align="center">
-  <img src="assets/logo.png" width="72" alt="CCloud">
-  <h1>CCloud GUI</h1>
-  <p><strong>by Hossein Pira</strong> · Rust desktop player · فارسی / English</p>
-  <p><a href="#downloads">Downloads</a> &nbsp;·&nbsp; <a href="#build">Build all platforms</a> &nbsp;·&nbsp; <a href="#playback">Player</a> &nbsp;·&nbsp; <a href="#settings">Settings</a> &nbsp;·&nbsp; <a href="#development">Development</a></p>
-  <img src="docs/player.png" width="100%" alt="Full-screen CCloud playback with disappearing controls and a buffered seek bar">
-</div>
+<p align="center">
+  <img src="assets/logo.png" alt="CCloud GUI" width="120" />
+</p>
 
-<div dir="rtl">
+<h1 align="center">CCloud GUI</h1>
 
-## سینمای شخصی با رابط فارسی
+<p align="center">
+  <strong>A fast, native desktop client for browsing, streaming, and downloading movies and series.</strong><br/>
+  Built with Rust for Windows, Linux, and macOS, with a full Persian right-to-left interface and an integrated libmpv player.
+</p>
 
-اپلیکیشن **CCloud** یک برنامهٔ بومی دسکتاپ برای مرور فیلم و سریال و پخش فایل یا آدرس مستقیم است. کنترل‌های پخش روی تصویر قرار می‌گیرند و هنگام تماشا محو می‌شوند. برای تغییر رنگ، کلید **C** را بزنید و یک رنگ آماده یا ترکیب دلخواه قرمز، سبز و آبی را انتخاب کنید. اندازه و رنگ برای پخش‌های بعدی ذخیره می‌شوند.
+<p align="center">
+  <a href="https://github.com/frank-vpl/CCloud-GUI/releases/latest"><img src="https://img.shields.io/github/v/release/frank-vpl/CCloud-GUI?style=for-the-badge&logo=github&label=Latest%20Release&color=E5112A" alt="Latest release" /></a>
+  <a href="https://github.com/frank-vpl/CCloud-GUI/releases"><img src="https://img.shields.io/github/downloads/frank-vpl/CCloud-GUI/total?style=for-the-badge&logo=github&label=Total%20Downloads&color=1F883D" alt="Total downloads across all releases" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-3DA639?style=for-the-badge&logo=opensourceinitiative&logoColor=white" alt="MIT License" /></a>
+</p>
 
-فونت وزیرمتن و ظاهر انتخابی از اولین نمایش پنجره فعال می‌شوند. در صفحهٔ سریال، روی تصویر هر قسمت بزنید تا پخش شود. برای انتخاب کیفیت یا ذخیرهٔ فایل، «کیفیت و دانلود» را باز کنید. اگر قسمت تازه‌ای منتشر شده، از «بازخوانی» استفاده کنید.
+<p align="center">
+  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10 / 11 x64" />
+  <img src="https://img.shields.io/badge/Linux-Debian%2012%2B%20%7C%20Ubuntu%2022.04%2B-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux: Debian 12+ and Ubuntu 22.04+" />
+  <img src="https://img.shields.io/badge/macOS-Intel%20%2B%20Apple%20Silicon-000000?style=for-the-badge&logo=apple&logoColor=white" alt="macOS Intel and Apple Silicon" />
+</p>
 
-پخش‌کننده در حالت تمام‌صفحه، تمام پنجره را می‌پوشاند. کلید <code>F</code> یا <code>F11</code> و دوبار کلیک روی تصویر، حالت تمام‌صفحه را تغییر می‌دهند. برای پر کردن صفحه، <code>Z</code> را بزنید. ممکن است بخشی از کناره‌های فیلم بریده شود. با زدن دوبارهٔ همین کلید، قاب کامل را می‌بینید.
+<p align="center">
+  <img src="https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white" alt="Rust" />
+  <img src="https://img.shields.io/badge/egui%20%2F%20eframe-0.31-4B8BBE?style=for-the-badge" alt="egui / eframe 0.31" />
+  <img src="https://img.shields.io/badge/libmpv-Integrated%20Player-6C3483?style=for-the-badge" alt="Integrated libmpv player" />
+  <img src="https://img.shields.io/badge/Persian%20RTL-Full%20Interface-239F40?style=for-the-badge" alt="Full Persian RTL interface" />
+</p>
 
-با لمس قلب، پیام افزودن یا حذف همراه با نام اثر نمایش داده می‌شود. در صفحهٔ جزئیات، «کپی متن فیلم» یا «کپی متن سریال» عنوان، مشخصات و توضیحات کامل را در کلیپ‌بورد قرار می‌دهد.
+<p align="center">
+  <a href="https://github.com/frank-vpl/CCloud-GUI/releases"><strong>Download Latest Release</strong></a>
+  &middot;
+  <a href="#download-statistics"><strong>Live Download Stats</strong></a>
+  &middot;
+  <a href="#android-version"><strong>Android App</strong></a>
+  &middot;
+  <a href="#features"><strong>Features</strong></a>
+  &middot;
+  <a href="#tech-stack"><strong>Tech Stack</strong></a>
+  &middot;
+  <a href="#build-from-source"><strong>Build Guide</strong></a>
+  &middot;
+  <a href="#release-pipeline"><strong>Release Pipeline</strong></a>
+</p>
 
-جزئیات فیلم و سریال، توضیحات، نام بازیگران و فهرست قسمت‌ها در هر دو زبان راست‌چین هستند. پیام‌های کوتاه پایین پنجره نمایش داده می‌شوند. برای بستن زودتر پیام، روی ضربدر بزنید.
+<p align="center">
+  <img src="docs/player.png" width="100%" alt="Full-screen CCloud playback with disappearing controls and a buffered seek bar" />
+</p>
 
-در «دانلودها» می‌توانید یک دانلود یا همهٔ دانلودها را متوقف کنید و ادامه دهید. بعد از باز کردن دوبارهٔ برنامه، دانلودهای نیمه‌کاره در حالت توقف می‌مانند. اگر سرور ادامهٔ دانلود را پشتیبانی نکند، دریافت فایل از ابتدا شروع می‌شود. برای فایل کامل، «حذف از فهرست» فایل را نگه می‌دارد و «پاک کردن فایل» آن را برای همیشه از دیسک حذف می‌کند.
+---
 
-برای ساخت همهٔ نسخه‌ها، محتوای کامل سورس را با پوشهٔ مخفی <code>.github</code> در ریشهٔ مخزن قرار دهید. پس از ورود فایل گردش کار به شاخهٔ پیش‌فرض، در بخش <b>Actions</b> گزینهٔ <b>CCloud • Build all platforms</b> و سپس <b>Run workflow</b> را انتخاب کنید. شمارهٔ نسخه، مثلاً <code>2.2.5</code>، را بنویسید. با خاموش بودن گزینهٔ <code>publish</code> خروجی‌ها فقط در قسمت <b>Artifacts</b> همان اجرا قرار می‌گیرند.
+## Table of Contents
 
-</div>
+- [Table of Contents](#table-of-contents)
+- [Overview](#overview)
+- [Download Statistics](#download-statistics)
+- [Download and Installation](#download-and-installation)
+  - [Windows](#windows)
+  - [Linux](#linux)
+  - [macOS](#macos)
+  - [Verify the checksum](#verify-the-checksum)
+- [Android Version](#android-version)
+- [Features](#features)
+  - [Catalog and Discovery](#catalog-and-discovery)
+  - [Series, Seasons, and Episodes](#series-seasons-and-episodes)
+  - [Playback Engine](#playback-engine)
+  - [Subtitles](#subtitles)
+  - [Favorites, History, and Continue Watching](#favorites-history-and-continue-watching)
+  - [Downloads and Resume](#downloads-and-resume)
+  - [Interface and Localization](#interface-and-localization)
+  - [In-App Updates](#in-app-updates)
+- [Keyboard Shortcuts](#keyboard-shortcuts)
+- [Tech Stack](#tech-stack)
+- [Application Details](#application-details)
+- [Project Structure](#project-structure)
+- [Settings and User Data](#settings-and-user-data)
+- [Build from Source](#build-from-source)
+- [Testing and Quality](#testing-and-quality)
+- [Release Pipeline](#release-pipeline)
+- [Changelog](#changelog)
+  - [Version 2.2.5](#version-225)
+- [Credits and License](#credits-and-license)
+- [Developer and Support](#developer-and-support)
 
-<table>
-<tr>
-<td width="50%"><img src="docs/home.png" alt="Right-to-left home catalog with Persian synopses"></td>
-<td width="50%"><img src="docs/details.png" alt="Movie details with the copy button and favorite confirmation"></td>
-</tr>
-<tr>
-<td align="center"><b>خانه و مرور فیلم‌ها</b><br>Persian titles and poster grid</td>
-<td align="center"><b>جزئیات و انتخاب کیفیت</b><br>Film details and sources</td>
-</tr>
-</table>
+---
 
-<details>
-<summary><strong>فصل‌ها و قسمت‌ها · Series and episodes</strong></summary>
+## Overview
 
-<img src="docs/episodes.png" width="100%" alt="Persian episode list with quick play, resolution choices and an unavailable episode">
+**CCloud GUI** is a native desktop client for the CCloud movie and series catalog. It brings browsing, search, streaming, downloads, favorites, and continue-watching together in a single lightweight application for **Windows, Linux, and macOS**, with no browser, no Electron, and no runtime to install.
 
-A missing episode description no longer prevents a season from opening. The home and browse screens share matching requests. The app keeps up to ten successful first pages or season lists in memory for two minutes. Use **Refresh** to fetch an updated list immediately.
+The interface is Persian and right-to-left by default, with a complete English mode. Movie and series details, synopses, cast lists, and episode lists stay right-aligned in both languages, and original titles and links are always shown in their native script.
 
-</details>
+Playback is handled by an integrated **libmpv** engine with a custom full-screen overlay: controls fade away while you watch, subtitles can be recolored and resized live, and hardware decoding is used when the system supports it.
 
-## What you can do
+> **Project status:** version `2.2.5` is the current release. Everything in this document describes the codebase on `master`, including improvements queued for the next version.
 
-- Browse movies, series, seasons, episodes, genres and countries. Search in Persian or English and sort by recency, year or IMDb score. The country selector excludes Iran. Production metadata stays intact. The TV section is removed.
-- Select the heart on a poster or the main banner to add or remove a favorite. A short confirmation shows the title. Import or export favorites, resume a movie or continue to the next episode.
-- Choose **Copy movie details** or **Copy series details** above the cover to copy the title, metadata and full description as plain text. The separate **Copy link** button copies the stream URL.
-- Play a local file or a direct HTTP(S) source through libmpv. Choose a stream, subtitle and audio track, adjust timing, zoom, aspect and speed, loop the file or save a frame.
-- Queue direct downloads, pause or resume them, retry failed transfers and play completed files in CCloud. A manifest such as HLS or DASH can be streamed when libmpv supports it. The downloader does not flatten playlists into a single video.
-- Switch between Persian RTL and English, dark, light and system appearance. Movie and series content stays right-aligned in both languages, including the overview and episodes. The title bar and window controls are custom drawn. The player always uses a dark overlay.
+---
 
-<a id="downloads"></a>
-## Download manager
+## Download Statistics
 
-<img src="docs/downloads.png" width="100%" alt="Persian download manager showing active, paused, failed and completed transfers">
+All counters below are **live badges powered by shields.io and GitHub Releases**. The all-time counter automatically sums downloads across **every published release and every attached asset**, so it stays accurate without any manual updates.
 
-1. Choose **Download** next to a quality and pick a new filename. The manager runs up to two transfers at once. A duplicate URL or destination cannot create another pending job.
-2. Open **Downloads** to search by title or file name, filter by state, or see progress, transfer speed and the estimated time remaining. An animated bar means the server has not supplied a total yet.
-3. **Pause** keeps the partial file. **Resume** and **Retry** reuse the same row. The bulk controls apply to all eligible jobs, including filtered entries. After a restart, unfinished work stays paused until you resume it.
-4. The trash icon opens a confirmation. Deleting a pending entry clears only its partial file. For a completed download, choose **Remove from list** to keep the media or **Delete file** to delete it permanently. The folder icon opens its location.
+| Metric | Live counter |
+| --- | --- |
+| Total downloads (all releases, all assets) | [![Total downloads](https://img.shields.io/github/downloads/frank-vpl/CCloud-GUI/total?style=flat-square&logo=github&label=downloads&color=1F883D)](https://github.com/frank-vpl/CCloud-GUI/releases) |
+| Latest release downloads | [![Latest release downloads](https://img.shields.io/github/downloads/frank-vpl/CCloud-GUI/latest/total?style=flat-square&logo=github&label=latest%20release&color=E5112A)](https://github.com/frank-vpl/CCloud-GUI/releases/latest) |
+| Latest version | [![Latest version](https://img.shields.io/github/v/release/frank-vpl/CCloud-GUI?style=flat-square&logo=github&label=version&color=0969DA)](https://github.com/frank-vpl/CCloud-GUI/releases/latest) |
+| GitHub stars | [![Stars](https://img.shields.io/github/stars/frank-vpl/CCloud-GUI?style=flat-square&logo=github&label=stars&color=F1C40F)](https://github.com/frank-vpl/CCloud-GUI/stargazers) |
 
-The downloader stores a hidden file named `.ccloud-<id>.ccloud-part` beside each destination. It requests a byte range starting at the actual file length and sends an `If-Range` validator when available. A full HTTP 200 response restarts the transfer from byte zero. If the range is invalid or refused (412 or 416), CCloud requests a fresh copy once and checks the response before replacing the partial file. If a link expires, delete the pending entry and select the source again to get a new link. A completed file never replaces a different file at the chosen path.
+---
 
-<details>
-<summary><strong>English navigation with right-aligned movie details</strong></summary>
+## Download and Installation
 
-<img src="docs/english-rtl.png" width="100%" alt="Right-aligned movie title, cast and Persian synopsis with English menus and a copy confirmation">
-</details>
-
-<a id="build"></a>
-## Build a version in GitHub Actions
-
-The repository includes [the manual workflow](.github/workflows/build.yaml), [version validation](scripts/version.py), [packaging](scripts/package.py) and [artifact verification](scripts/verify.py). Copy the **whole repository**, including hidden files. The YAML depends on the scripts, assets and Rust sources.
-
-1. Put the files in the root of your GitHub repository. The default branch must contain the workflow. Enable GitHub Actions if it is disabled.
-2. Go to **Actions → CCloud • Build all platforms → Run workflow** and select a trusted branch.
-3. Enter a version such as `2.2.5` or `v2.2.5`. The inputs accept a major number from 1 to 9999, then two components from 0 to 99 without leading zeros.
-4. Leave **Publish** off to keep outputs in the run’s artifact list. Turn it on only to create a new tag and GitHub release. The publish job uses the built-in GitHub token and needs permission to write repository contents. Use a fresh tag.
-5. Download the operating-system artifact you need or the combined **Release-VERSION** artifact. The latter includes all eight packages, a versioned source ZIP and SHA-256 checksums. Extract the outer Actions ZIP before opening a package.
-
-The Windows runner uploads the portable ZIP in **CCloud-VERSION-Windows-x64**. A separate Ubuntu job builds the NSIS installer from that ZIP, tests it with 7-Zip and uploads **CCloud-VERSION-Windows-Setup**. The portable ZIP remains available if setup fails. The installer job prints the compiler output with the failing NSIS line.
-
-Version stamping updates the build checkout, Cargo lockfile, app label, installer metadata, Linux packages and macOS bundle. It does not push edits back to your branch. A published tag points to the chosen commit. The attached source ZIP contains the selected version.
+Download the package for your platform from the [latest release](https://github.com/frank-vpl/CCloud-GUI/releases/latest):
 
 | Target | Install | Portable |
 | --- | --- | --- |
@@ -94,11 +120,24 @@ Version stamping updates the build checkout, Cargo lockfile, app label, installe
 | Linux x86_64 | `CCloud-linux-x86_64.deb` · `CCloud-linux-x86_64.rpm` | `CCloud-linux-x86_64.AppImage` · `CCloud-linux.tar.gz` |
 | macOS Intel + Apple Silicon | `CCloud-macos-universal.dmg` | `CCloud-macos-universal.zip` |
 
-### Running a package
+### Windows
 
-**Windows** — Install for the current user or extract the entire portable ZIP into a writable folder. Keep the two DLLs beside the executable. The portable marker is `portable.flag`. The installer includes an uninstaller.
+Run `CCloud-windows-setup.exe` to install for the current user, or extract the portable ZIP into a writable folder and keep the two DLLs beside the executable. The portable marker is `portable.flag`; portable mode keeps its data in a `CCloud-Data` folder next to the app.
 
-**Linux** — Install a DEB or RPM with the distribution's package manager so that it can resolve libmpv and the desktop dependencies. Linux builds target glibc 2.35 or later, so Debian 12 and Ubuntu 22.04 or newer are supported. The AppImage and tar archive include media libraries from the pinned upstream AppImage for glibc 2.39 or later; on older systems they automatically fall back to the system libmpv (install the `libmpv2` or `libmpv1` package). The AppImage can run without FUSE through extraction.
+Windows 10 and Windows 11 (64-bit) are supported. The C runtime is statically linked, so no separate Visual C++ redistributable is needed. Windows packages are unsigned, so SmartScreen may ask for confirmation on first run.
+
+### Linux
+
+Install the DEB or RPM with your distribution's package manager so it can resolve libmpv and the desktop dependencies automatically:
+
+```bash
+sudo apt install ./CCloud-linux-x86_64.deb   # Debian / Ubuntu
+sudo dnf install ./CCloud-linux-x86_64.rpm   # Fedora / RHEL
+```
+
+Linux builds target **glibc 2.35 or later**, so **Debian 12 and Ubuntu 22.04 or newer** are supported.
+
+The AppImage and tar archive include the media libraries for glibc 2.39 or later; on older systems they automatically fall back to the system libmpv (install the `libmpv2` or `libmpv1` package). The AppImage can run without FUSE through extraction:
 
 ```bash
 chmod +x CCloud-linux-x86_64.AppImage
@@ -110,14 +149,121 @@ tar -xzf CCloud-linux.tar.gz
 ./CCloud/AppRun
 ```
 
-**macOS** — Open the DMG and drag CCloud into Applications. For portable use, extract both `CCloud.app` and `CCloud.portable` into a writable folder. App translocation can affect access to files beside a downloaded app. Windows packages are unsigned. The macOS workflow uses ad-hoc signing and does not notarize releases. Review your platform's trust prompts before running.
+### macOS
 
-<a id="playback"></a>
-## Full-screen player
+Open the DMG and drag CCloud into Applications. For portable use, extract both `CCloud.app` and `CCloud.portable` into a writable folder. The build is universal (Intel + Apple Silicon), ad-hoc signed, and not notarized, so macOS may ask for confirmation on first launch. Avoid App Translocation by moving the app out of the Downloads folder before running it.
+
+### Verify the checksum
+
+Every release includes `SHA256SUMS.txt`. Verify your download before running it:
+
+```bash
+sha256sum -c SHA256SUMS.txt        # Linux
+shasum -a 256 -c SHA256SUMS.txt    # macOS
+```
+
+```powershell
+Get-FileHash .\CCloud-windows-setup.exe -Algorithm SHA256   # Windows
+```
+
+---
+
+## Android Version
+
+Looking for the mobile and TV experience? Download **CCloud for Android** — phones, tablets, and Android TV with remote control support — from [frank-vpl/CCloud-Android](https://github.com/frank-vpl/CCloud-Android). Favorites can be exported from one app and imported into the other.
+
+---
+
+## Features
+
+### Catalog and Discovery
+
+- Browse movies and series with poster grids, a hero carousel, and Persian synopses.
+- Filter by **genre** and **country**, and sort by recency, year, or IMDb score.
+- Search in Persian or English from anywhere with `Ctrl+K` / `Cmd+K`.
+- Mirror-aware networking: if the main catalog server is unavailable, fallback mirrors are tried automatically.
+- The home and browse screens share matching requests, and up to ten successful first pages or season lists are cached in memory for two minutes. Use **Refresh** to fetch an updated list immediately.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/home.png" alt="Right-to-left home catalog with Persian synopses"></td>
+<td width="50%"><img src="docs/details.png" alt="Movie details with the copy button and favorite confirmation"></td>
+</tr>
+<tr>
+<td align="center"><b>Home and browsing</b><br>Persian titles and poster grid</td>
+<td align="center"><b>Details and quality selection</b><br>Film details and sources</td>
+</tr>
+</table>
+
+### Series, Seasons, and Episodes
+
+- Full season and episode lists with quick play on the episode artwork.
+- **Quality & download** opens every available source for an episode or movie.
+- A missing episode description never prevents a season from opening, and unavailable episodes are clearly marked.
+- Continue watching resumes the exact position and can autoplay the next episode.
+
+<details>
+<summary><strong>Seasons and episodes screenshot</strong></summary>
+
+<img src="docs/episodes.png" width="100%" alt="Persian episode list with quick play, resolution choices and an unavailable episode">
+
+</details>
+
+### Playback Engine
+
+- Integrated **libmpv** playback for catalog streams, direct HTTP(S) links, HLS/DASH manifests, and local files.
+- Full-screen player with a custom overlay that fades while watching; a paused video or open panel keeps the controls visible.
+- Fit and fill modes, aspect and zoom control, playback speed, looping, frame capture, and audio/subtitle track selection with timing adjustment.
+- Hardware decoding when supported, with a selectable software rendering height (480, 720, or 1080 lines).
+- Buffered seek bar, volume control, and complete keyboard operation.
+
+### Subtitles
+
+- Choose subtitle tracks, size, and timing during playback.
+- Eight color swatches or a custom RGB color with live preview; size and color are saved for the next playback.
+- Color changes apply to text subtitles; burned-in subtitles are part of the picture and bitmap tracks cannot be recolored.
 
 <img src="docs/subtitles.png" alt="Subtitle controls with live color preview, swatches, size and timing" width="100%">
 
-The player opens full screen by default. Change this in **Settings → Playback & performance**. Fullscreen uses a separate opaque playback surface. On Windows, leaving fullscreen restores the previous maximized state. The default fit keeps the entire frame visible, so some movies have black bars. The renderer follows the window aspect ratio even while paused. Controls fade after about three seconds. Move the pointer to bring them back. A paused video or open panel keeps the controls visible.
+### Favorites, History, and Continue Watching
+
+- Tap the heart on a poster or the main banner to add or remove a favorite, with a short confirmation naming the title.
+- Import and export favorites as JSON, compatible with the Android app.
+- Watch history and resume positions are stored locally; continue a movie or jump to the next episode.
+- **Copy movie/series details** copies the title, metadata, and full description as plain text; **Copy link** copies the stream URL.
+
+### Downloads and Resume
+
+<img src="docs/downloads.png" width="100%" alt="Persian download manager showing active, paused, failed and completed transfers">
+
+1. Choose **Download** next to a quality and pick a filename. The manager runs up to two transfers at once, and a duplicate URL or destination cannot create another pending job.
+2. Open **Downloads** to search by title or file name, filter by state, and see progress, transfer speed, and estimated time remaining.
+3. **Pause** keeps the partial file; **Resume** and **Retry** reuse the same row. After a restart, unfinished work stays paused until you resume it.
+4. The trash icon asks for confirmation. Deleting a pending entry clears only its partial file; for a completed download, **Remove from list** keeps the media while **Delete file** removes it permanently.
+
+Downloads are resumable with HTTP byte ranges and `If-Range` validation. If a server does not support resume, the transfer restarts from zero; a completed file never replaces a different file at the chosen path. Manifests such as HLS or DASH can be streamed, but the downloader does not flatten playlists into a single video.
+
+### Interface and Localization
+
+- Persian RTL and English interfaces, with dark, light, and system appearance.
+- The Vazirmatn font and chosen appearance are active from the first frame.
+- Custom-drawn title bar and window controls; the player always uses a dark overlay.
+- Short toast messages appear at the bottom of the window and can be dismissed early.
+
+<details>
+<summary><strong>English navigation with right-aligned movie details</strong></summary>
+
+<img src="docs/english-rtl.png" width="100%" alt="Right-aligned movie title, cast and Persian synopsis with English menus and a copy confirmation">
+
+</details>
+
+### In-App Updates
+
+**Settings → Check for updates** compares your version with the latest GitHub release. When running as an **AppImage** on Linux, the update can be downloaded, verified against the release `SHA256SUMS.txt`, installed in place, and relaunched from inside the app. On other platforms the release page is opened for a manual download.
+
+---
+
+## Keyboard Shortcuts
 
 | Control | Action |
 | --- | --- |
@@ -131,16 +277,59 @@ The player opens full screen by default. Change this in **Settings → Playback 
 | Escape | Close the current panel, then leave fullscreen, then return to the catalog |
 | Ctrl+K / Cmd+K | Focus catalog search |
 
-Choose one of eight color swatches or open **Custom color** for RGB sliders. The preview updates as you drag. Color changes apply to text subtitles. Burned-in subtitles are part of the picture and bitmap tracks cannot be recolored this way. Some styled ASS cues may supply their own formatting.
+---
 
-Use **Video & quality** to change the source or switch between fit and fill. Fill can crop the picture. The software video surface supports 480, 720 or 1080 lines. Hardware decoding depends on the configured engine and system.
+## Tech Stack
 
-<a id="settings"></a>
-## Settings and user data
+| Layer | Technology |
+| --- | --- |
+| Language | Rust (2021 edition) |
+| UI framework | egui / eframe 0.31 (Glow renderer, OpenGL) |
+| Playback | libmpv, dynamically loaded (0.35+) |
+| HTTP client | reqwest with rustls |
+| Serialization | serde / serde_json |
+| Images | image crate (JPEG, PNG, WebP, GIF) |
+| Text layout | unicode-bidi, Vazirmatn font |
+| Windows packaging | NSIS installer, portable ZIP, static C runtime |
+| Linux packaging | nfpm (DEB/RPM), AppImage, tar.gz |
+| macOS packaging | Universal binary, DMG, ad-hoc signing |
+| CI / CD | GitHub Actions (Windows, Linux, macOS runners) |
+
+---
+
+## Application Details
+
+| Item | Value |
+| --- | --- |
+| Current version | `2.2.5` |
+| Platforms | Windows 10/11 x64 · Linux x86_64 (Debian 12+, Ubuntu 22.04+) · macOS Intel + Apple Silicon |
+| Interface languages | Persian (RTL, default) and English |
+| Data file | `CCloud-Rust/library.json` in the local app data directory |
+| Portable data | `CCloud-Data/library.json` beside the portable marker |
+| License | MIT |
+
+---
+
+## Project Structure
+
+| Files | Role |
+| --- | --- |
+| [main](src/main.rs) · [app](src/app.rs) · [ui](src/ui.rs) | Native eframe window, pages, controls and themes |
+| [cinema](src/cinema.rs) · [player](src/player.rs) | Player overlay, input, libmpv FFI and bounded frame queue |
+| [film](src/film.rs) · [rtl](src/rtl.rs) | Persian metadata extraction, joining and bidirectional layout |
+| [api](src/api.rs) · [model](src/model.rs) | Catalog adapter, preferences, library and migration |
+| [images](src/images.rs) · [downloads](src/downloads.rs) | Texture cache and resumable direct downloads |
+| [transfers](src/app/transfers.rs) · [toast](src/toast.rs) | Download cards, filters, confirmation dialogs and RTL notifications |
+| [qa](src/qa.rs) | Test-only renderer for egui draw lists |
+| [packaging](packaging) · [scripts](scripts) | NSIS, Windows resources, Linux packaging and macOS frameworks |
+
+---
+
+## Settings and User Data
 
 [Example data file](docs/settings.example.json) · [Rust defaults](src/model.rs) · [Settings screen](src/app.rs)
 
-The app writes `CCloud-Rust/library.json` beneath the user's local application data directory. Windows and macOS portable mode use `CCloud-Data/library.json` beside the marker. Back up your existing file before editing. The example contains empty history, favorites and downloads. To preserve your library, edit only the `preferences` object while the application is closed.
+The app writes `CCloud-Rust/library.json` beneath the user's local application data directory. Windows and macOS portable mode use `CCloud-Data/library.json` beside the marker. Back up your existing file before editing, and edit only the `preferences` object while the application is closed.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -156,12 +345,13 @@ The app writes `CCloud-Rust/library.json` beneath the user's local application d
 | `api_root`, `api_key` | empty | Use the original public catalog configuration |
 | `mirrors` | true | Allow fallback when using the default API root |
 
-A custom service URL disables the upstream mirrors. A custom API key is stored locally in plain text. Keep credentials and real library files out of version control. The catalog depends on third-party availability. The local `pending_downloads` list includes the source URL, which may contain a private token, and the destination, quality and resume metadata. Keep this file private. Finishing or deleting the transfer removes its pending entry.
+A custom service URL disables the upstream mirrors. A custom API key is stored locally in plain text, and the pending-downloads list includes source URLs that may contain private tokens — keep the data file private and out of version control. The catalog depends on third-party availability.
 
-<a id="development"></a>
-## Build from source
+---
 
-Install stable Rust, Cargo and your system's C/C++ toolchain. Python 3.11+ is required for packaging. The app dynamically loads libmpv 0.35+ for playback. You can point `CCLOUD_MPV_LIBRARY` to an absolute path for a compatible library.
+## Build from Source
+
+Install stable Rust, Cargo, and your system's C/C++ toolchain. Python 3.11+ is required for packaging. The app dynamically loads libmpv 0.35+ for playback; point `CCLOUD_MPV_LIBRARY` to an absolute path for a compatible library.
 
 ```bash
 cargo fmt --all -- --check
@@ -177,35 +367,64 @@ cargo run --release --locked
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential pkg-config curl python3 libmpv2 zenity \
+sudo apt-get install -y build-essential pkg-config curl python3 libmpv1 zenity \
   libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
   libgl1-mesa-dev libxcb-shape0-dev libxcb-xfixes0-dev imagemagick squashfs-tools ffmpeg
 ```
 
-The packaging scripts create `stage/` and `dist/`. Use a fresh checkout for a new build. Packaging downloads checksum-pinned media components and tools. Raw cargo builds need a separately installed engine. On macOS, Homebrew users can install mpv for development. On Windows place a compatible `libmpv-2.dll` with its dependencies beside the executable.
+The packaging scripts create `stage/` and `dist/`; use a fresh checkout for a new build. Packaging downloads checksum-pinned media components and tools. Raw Cargo builds need a separately installed engine: on macOS, Homebrew users can install mpv for development; on Windows, place a compatible `libmpv-2.dll` with its dependencies beside the executable.
 
-<details>
-<summary><strong>Source map and test fixtures</strong></summary>
+---
 
-| Files | Role |
-| --- | --- |
-| [main](src/main.rs) · [app](src/app.rs) · [ui](src/ui.rs) | Native eframe window, pages, controls and themes |
-| [cinema](src/cinema.rs) · [player](src/player.rs) | Player overlay, input, libmpv FFI and bounded frame queue |
-| [film](src/film.rs) · [rtl](src/rtl.rs) | Persian metadata extraction, joining and bidirectional layout |
-| [api](src/api.rs) · [model](src/model.rs) | Catalog adapter, preferences, library and migration |
-| [images](src/images.rs) · [downloads](src/downloads.rs) | Texture cache and resumable direct downloads |
-| [transfers](src/app/transfers.rs) · [toasts](src/toast.rs) | Download cards, filters, confirmation dialogs and RTL notifications |
-| [qa](src/qa.rs) | Test-only renderer for egui draw lists |
-| [packaging](packaging) · [scripts](scripts) | NSIS, Windows resources, Linux packaging and macOS frameworks |
+## Testing and Quality
 
-The Linux workflow generates two short test videos with FFmpeg. Set `CCLOUD_PLAYER_TEST_FILE` for frame, pause and seek checks. Set `CCLOUD_SUBTITLE_TEST_FILE` to a black video with a same-name SRT for the red-to-green pixel test. Set `CCLOUD_DOWNLOAD_TEST=1` to test local HTTP transfers, interruption, restoring the queue, range handling and deletion. Opt in to live catalog checks with `CCLOUD_LIVE_TEST=1`. Fixture-dependent tests return early when the variables are unset.
+```bash
+cargo fmt --all -- --check
+cargo test --locked
+```
 
-The playback tests simulate a 1920 × 1020 work area switching to 1920 × 1080, check every rendered pixel with the controls hidden, and verify Windows maximize and fullscreen command order. For a native smoke test on Windows, maximize the app, play a local video, wait for the controls to fade and inspect the bottom edge. Press Esc to restore the maximized window and F11 to enter fullscreen again.
+The Linux workflow generates two short test videos with FFmpeg. Set `CCLOUD_PLAYER_TEST_FILE` for frame, pause, and seek checks; `CCLOUD_SUBTITLE_TEST_FILE` to a black video with a same-name SRT for the red-to-green pixel test; `CCLOUD_DOWNLOAD_TEST=1` for local HTTP transfers, interruption, queue restore, range handling, and deletion; and `CCLOUD_LIVE_TEST=1` for live catalog checks. Fixture-dependent tests return early when the variables are unset.
 
-The screenshots are headless renders of the actual UI. The download manager uses simulated transfers. The episode example uses test records to show how the app handles a missing stream. The player examples use catalog artwork and a sample timeline to demonstrate the controls. The decoder tests use generated video. No films are bundled.
+The screenshots in this README are headless renders of the actual UI. The download manager uses simulated transfers, the episode example uses test records, and the player examples use catalog artwork with a sample timeline. No films are bundled.
 
-</details>
+---
 
-## Credits and licensing
+## Release Pipeline
 
-CCloud by **Hossein Pira**. Based on [code3-dev/CCloud-GUI](https://github.com/code3-dev/CCloud-GUI) at commit `751e1f0`. The Rust client is distributed under [MIT](LICENSE). Vazirmatn is included under [SIL OFL](assets/OFL-Vazirmatn.txt). See [third-party notices](packaging/THIRD-PARTY.txt) for media libraries and source locations. Catalog artwork remains with its respective owners. Use authorized media and review distribution requirements before public releases.
+Releases are built by the manual [GitHub Actions workflow](.github/workflows/build.yaml), with [version validation](scripts/version.py), [packaging](scripts/package.py), and [artifact verification](scripts/verify.py).
+
+1. Go to **Actions → CCloud • Build all platforms → Run workflow** and select a trusted branch.
+2. Enter a version such as `2.2.5` or `v2.2.5`.
+3. Leave **Publish** off to keep outputs in the run's artifact list. Turn it on to create a new tag and GitHub release with all eight packages, a versioned source ZIP, and SHA-256 checksums. Use a fresh tag for every release.
+4. Download the operating-system artifact you need, or the combined **Release-VERSION** artifact. Extract the outer Actions ZIP before opening a package.
+
+The Windows runner uploads the portable ZIP; a separate Ubuntu job builds the NSIS installer from that ZIP, tests it with 7-Zip, and uploads the setup. The Linux job builds on Ubuntu 22.04 so the binaries run on Debian 12 and Ubuntu 22.04 or newer. Version stamping updates the build checkout, Cargo lockfile, app label, installer metadata, Linux packages, and macOS bundle; it does not push edits back to the branch, and a published tag points to the chosen commit.
+
+---
+
+## Changelog
+
+### Version 2.2.5
+
+- **AppImage self-update:** check for updates in Settings, then download, checksum-verify, install, and relaunch the new AppImage from inside the app.
+- **Debian 12 and Ubuntu 22.04 support:** Linux builds now target glibc 2.35, and the player also finds the older `libmpv.so.1`.
+- **Windows 10 startup fixes:** an application manifest declares Windows 10/11 support, the C runtime is statically linked, and startup failures are written to `ccloud-error.log` in the temp folder.
+- **Playback link fix:** file names containing brackets such as `[01]episode.mkv` are percent-encoded, so those movies and episodes play correctly.
+- **Linux dependencies:** DEB and RPM packages now declare the X11 and Wayland runtime libraries explicitly.
+
+---
+
+## Credits and License
+
+CCloud by **Hossein Pira**. Based on [code3-dev/CCloud-GUI](https://github.com/code3-dev/CCloud-GUI) at commit `751e1f0`. The Rust client is distributed under the [MIT License](LICENSE). Vazirmatn is included under the [SIL Open Font License](assets/OFL-Vazirmatn.txt). See [third-party notices](packaging/THIRD-PARTY.txt) for media libraries and source locations. Catalog artwork remains with its respective owners. Use authorized media and review distribution requirements before public releases.
+
+---
+
+## Developer and Support
+
+- **Developer:** Hossein Pira
+- **Telegram:** [@h3dev](https://t.me/h3dev)
+- **GitHub:** [@frank-vpl](https://github.com/frank-vpl)
+- **Email:** [h3dev.pira@gmail.com](mailto:h3dev.pira@gmail.com)
+- **Android app:** [frank-vpl/CCloud-Android](https://github.com/frank-vpl/CCloud-Android)
+- **Telegram bot:** [@CCloudTV_bot](https://t.me/CCloudTV_bot)
