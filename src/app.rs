@@ -2672,14 +2672,7 @@ impl App {
                 if button(ui, "GitHub", p, false).clicked() {
                     let _ = open::that("https://github.com/frank-vpl/CCloud-GUI");
                 }
-                if button(
-                    ui,
-                    t("بررسی آپدیت", "Check for updates"),
-                    p,
-                    false,
-                )
-                .clicked()
-                {
+                if button(ui, t("بررسی آپدیت", "Check for updates"), p, false).clicked() {
                     self.req(Target::Update, Query::Update, ctx);
                 }
                 if button(ui, t("پوشه اطلاعات", "Data folder"), p, false).clicked() {
@@ -2726,8 +2719,13 @@ impl App {
                         p.muted,
                     );
                 } else if self.update_done {
-                    if button(ui, t("اجرای نسخه جدید", "Restart with new version"), p, true)
-                        .clicked()
+                    if button(
+                        ui,
+                        t("اجرای نسخه جدید", "Restart with new version"),
+                        p,
+                        true,
+                    )
+                    .clicked()
                     {
                         if let Some(path) = std::env::var_os("APPIMAGE") {
                             let _ = std::process::Command::new(path).spawn();
