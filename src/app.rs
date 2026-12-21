@@ -1,6 +1,6 @@
 use crate::model::Theme;
 use crate::{
-    api::{Api, Data, Query, Response as ApiResponse},
+    api::{Api, Data, Query, Release, Response as ApiResponse},
     downloads::{Downloads, Status},
     images::Images,
     model::*,
@@ -97,8 +97,81 @@ pub struct App {
     logo: TextureHandle,
     stream_dialog: bool,
     stream_url: String,
-    release: Option<(String, String)>,
+    release: Option<Release>,
+    update_rx: Option<mpsc::Receiver<Result<(), String>>>,
+    update_done: bool,
 }
+fn version_newer(tag: &str) -> bool {
+    let parse = |v: &str| {
+        v.trim_start_matches('v')
+            .split('.')
+            .map(|n| n.parse::<u64>().unwrap_or(0))
+            .collect::<Vec<_>>()
+    };
+    parse(tag) > parse(env!("CARGO_PKG_VERSION"))
+}
+// Download the new AppImage, verify it against the release SHA256SUMS and
+// atomically replace the running AppImage file (Linux only).
+fn appimage_update(asset: String, sums: String) -> Result<(), String> {
+    use std::io::Write;
+    let target = std::env::var_os("APPIMAGE")
+        .map(PathBuf::from)
+        .filter(|p| p.is_file())
+        .ok_or("APPIMAGE path is unavailable")?;
+    let client = reqwest::blocking::Client::builder()
+        .user_agent(concat!("CCloud-Rust/", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_secs(600))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let sums_text = client
+        .get(&sums)
+        .send()
+        .and_then(|r| r.error_for_status())
+        .and_then(|r| r.text())
+        .map_err(|e| e.to_string())?;
+    let expected = sums_text
+        .lines()
+        .find(|l| l.trim_end().ends_with("CCloud-linux-x86_64.AppImage"))
+        .and_then(|l| l.split_whitespace().next())
+        .ok_or("Checksum for the AppImage was not found")?
+        .to_lowercase();
+    let tmp = target.with_extension(format!("new-{}", std::process::id()));
+    let result = (|| -> Result<(), String> {
+        let mut response = client
+            .get(&asset)
+            .send()
+            .and_then(|r| r.error_for_status())
+            .map_err(|e| e.to_string())?;
+        let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+        response.copy_to(&mut file).map_err(|e| e.to_string())?;
+        file.flush().map_err(|e| e.to_string())?;
+        drop(file);
+        let out = std::process::Command::new("sha256sum")
+            .arg(&tmp)
+            .output()
+            .map_err(|e| e.to_string())?;
+        let actual = String::from_utf8_lossy(&out.stdout)
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .to_lowercase();
+        if actual != expected {
+            return Err("Downloaded update failed checksum verification".into());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))
+                .map_err(|e| e.to_string())?;
+        }
+        std::fs::rename(&tmp, &target).map_err(|e| e.to_string())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         Self::from_context(&cc.egui_ctx, Library::load(), true)
@@ -159,6 +232,8 @@ impl App {
             stream_dialog: false,
             stream_url: String::new(),
             release: None,
+            update_rx: None,
+            update_done: false,
         };
         if live {
             s.home_load(ctx);
@@ -2599,7 +2674,7 @@ impl App {
                 }
                 if button(
                     ui,
-                    t("نسخه‌های پروژه اصلی", "Original project releases"),
+                    t("بررسی آپدیت", "Check for updates"),
                     p,
                     false,
                 )
@@ -2614,12 +2689,82 @@ impl App {
                     }
                 }
             });
-            if let Some((tag, url)) = &self.release {
-                label(ui, &format!("Upstream: {tag}"), 14., p.muted);
-                if valid_url(url)
+            if let Some(rx) = &self.update_rx {
+                if let Ok(result) = rx.try_recv() {
+                    self.update_rx = None;
+                    match result {
+                        Ok(()) => {
+                            self.update_done = true;
+                            self.toast = Some(Toast::new(self.tr(
+                                "آپدیت نصب شد؛ برنامه را دوباره اجرا کن",
+                                "Update installed; restart the app",
+                            )));
+                        }
+                        Err(e) => self.toast = Some(Toast::error(e)),
+                    }
+                }
+            }
+            if let Some(release) = self.release.clone() {
+                let newer = version_newer(&release.tag);
+                label(
+                    ui,
+                    &format!(
+                        "{}: {} · {}: {}",
+                        t("نسخه فعلی", "Current"),
+                        env!("CARGO_PKG_VERSION"),
+                        t("آخرین نسخه", "Latest"),
+                        release.tag
+                    ),
+                    14.,
+                    p.muted,
+                );
+                if !newer {
+                    label(
+                        ui,
+                        t("برنامه به‌روز است", "The app is up to date"),
+                        14.,
+                        p.muted,
+                    );
+                } else if self.update_done {
+                    if button(ui, t("اجرای نسخه جدید", "Restart with new version"), p, true)
+                        .clicked()
+                    {
+                        if let Some(path) = std::env::var_os("APPIMAGE") {
+                            let _ = std::process::Command::new(path).spawn();
+                            std::process::exit(0);
+                        }
+                    }
+                } else if self.update_rx.is_some() {
+                    label(
+                        ui,
+                        t("در حال دانلود آپدیت…", "Downloading update…"),
+                        14.,
+                        p.muted,
+                    );
+                } else if std::env::var_os("APPIMAGE").is_some()
+                    && release.appimage.is_some()
+                    && release.sums.is_some()
+                {
+                    if button(
+                        ui,
+                        t("دانلود و نصب آپدیت", "Download and install update"),
+                        p,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        let (tx, rx) = mpsc::channel();
+                        self.update_rx = Some(rx);
+                        let asset = release.appimage.clone().unwrap();
+                        let sums = release.sums.clone().unwrap();
+                        std::thread::spawn(move || {
+                            let _ = tx.send(appimage_update(asset, sums));
+                        });
+                    }
+                } else if valid_url(&release.url)
                     && button(ui, t("مشاهده نسخه", "View release"), p, false).clicked()
                 {
-                    let _ = open::that(url);
+                    let _ = open::that(&release.url);
                 }
             }
         });

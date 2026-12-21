@@ -21,12 +21,19 @@ pub enum Query {
     Update,
 }
 #[derive(Debug, Clone)]
+pub struct Release {
+    pub tag: String,
+    pub url: String,
+    pub appimage: Option<String>,
+    pub sums: Option<String>,
+}
+#[derive(Debug, Clone)]
 pub enum Data {
     Media(Vec<Media>),
     Countries(Vec<Country>),
     Genres(Vec<Genre>),
     Seasons(Vec<Season>),
-    Update(Option<(String, String)>),
+    Update(Option<Release>),
 }
 pub struct Response {
     pub id: u64,
@@ -112,11 +119,25 @@ impl Api {
                 .and_then(|r| r.error_for_status())
                 .and_then(|r| r.json())
                 .map_err(|_| "Could not check original project releases".to_owned())?;
+            let asset = |name: &str| {
+                v["assets"].as_array().and_then(|assets| {
+                    assets
+                        .iter()
+                        .find(|a| a["name"].as_str() == Some(name))
+                        .and_then(|a| a["browser_download_url"].as_str())
+                        .map(str::to_owned)
+                })
+            };
             return Ok(Data::Update(
                 v["tag_name"]
                     .as_str()
                     .zip(v["html_url"].as_str())
-                    .map(|(a, b)| (a.into(), b.into())),
+                    .map(|(tag, url)| Release {
+                        tag: tag.into(),
+                        url: url.into(),
+                        appimage: asset("CCloud-linux-x86_64.AppImage"),
+                        sums: asset("SHA256SUMS.txt"),
+                    }),
             ));
         }
         let path = self.endpoint(q);
