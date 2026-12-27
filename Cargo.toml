@@ -1,6 +1,6 @@
 [package]
 name = "ccloud"
-version = "2.2.6"
+version = "2.2.7"
 edition = "2021"
 authors = ["Hossein Pira"]
 license = "MIT"

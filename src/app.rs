@@ -486,7 +486,7 @@ impl App {
         }
         if let Some(pl) = &mut self.playing {
             if let Some(f) = pl.engine.frame() {
-                let image = ColorImage::from_rgba_unmultiplied(f.size, &f.rgba);
+                let image = f.into_image();
                 if let Some(t) = &mut pl.texture {
                     t.set(image, TextureOptions::LINEAR);
                 } else {
@@ -2661,7 +2661,7 @@ impl App {
             }
         });
         panel(p).show(ui, |ui| {
-            ui.label(display("CCloud 2.2.6   ·   by Hossein Pira", 22., p.text));
+            ui.label(display("CCloud 2.2.7   ·   by Hossein Pira", 22., p.text));
             label(ui, "Rust · egui · libmpv · MIT", 15., p.accent);
             label(
                 ui,

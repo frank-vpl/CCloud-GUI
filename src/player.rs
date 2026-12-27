@@ -1,6 +1,14 @@
 // Native in-process libmpv player. No external player process is needed.
 // The software render API provides portable frames to egui on Windows/macOS/Linux.
 // All FFI calls and surface ownership stay on one worker thread.
+//
+// Render-path budget per frame (720p default, 1080p max): mpv decodes
+// (hardware copy-back when enabled), converts/scales/subtitles in
+// software into one RGB0 buffer, and that same buffer is handed to egui
+// as the texture image with no intermediate copy. A true zero-copy GPU
+// path would need mpv's OpenGL render API on the UI thread, which means
+// moving engine ownership out of this worker; until then the copies
+// below are the floor for this architecture.
 use crate::model::Preferences;
 use eframe::egui;
 use libloading::Library;
@@ -88,11 +96,56 @@ pub enum Command {
     Set(String, String),
     Subtitle(String),
     Screenshot(String),
+    Wake,
     Shutdown,
 }
 pub struct Frame {
     pub size: [usize; 2],
     pub rgba: Vec<u8>,
+}
+impl Frame {
+    /// Hand the frame buffer to egui as its texture image, in place.
+    ///
+    /// The worker renders `rgb0` and forces the padding byte to 255, so
+    /// the bytes already are opaque premultiplied RGBA — exactly
+    /// `Color32`'s `#[repr(C)] [u8; 4]` layout. Reinterpreting the
+    /// allocation avoids the per-pixel copy and premultiply pass of
+    /// `ColorImage::from_rgba_unmultiplied` on every frame.
+    pub fn into_image(self) -> egui::ColorImage {
+        let Self { size, rgba } = self;
+        debug_assert_eq!(rgba.len(), size[0] * size[1] * 4);
+        let mut rgba = std::mem::ManuallyDrop::new(rgba);
+        // SAFETY: Color32 is repr(C) over [u8; 4] with alignment 1, so a
+        // Vec<u8> of length 4n is a Vec<Color32> of length n with the
+        // same allocation and capacity measured in elements.
+        let pixels = unsafe {
+            Vec::from_raw_parts(
+                rgba.as_mut_ptr().cast::<egui::Color32>(),
+                rgba.len() / 4,
+                rgba.capacity() / 4,
+            )
+        };
+        egui::ColorImage { size, pixels }
+    }
+}
+
+/// Force the `rgb0` padding byte of every pixel to opaque, in place.
+///
+/// mpv's software formats are only `rgb0`/`bgr0`/`0bgr`/`0rgb`; the
+/// fourth byte is padding (written as 0), so it must be set before the
+/// buffer can be read as RGBA. Unrolled over 16 bytes so the compiler
+/// can vectorize the stores.
+fn force_opaque(rgba: &mut [u8]) {
+    let mut chunks = rgba.chunks_exact_mut(16);
+    for chunk in &mut chunks {
+        chunk[3] = 255;
+        chunk[7] = 255;
+        chunk[11] = 255;
+        chunk[15] = 255;
+    }
+    for pixel in chunks.into_remainder().chunks_exact_mut(4) {
+        pixel[3] = 255;
+    }
 }
 // Render for the actual window aspect so mpv computes letterboxing and
 // subtitle placement just once. Keep each RGB0 row aligned to 64 bytes.
@@ -128,7 +181,8 @@ impl Player {
 
     pub fn start(location: String, start: f64, prefs: Preferences, ctx: egui::Context) -> Self {
         let (tx, rx) = mpsc::channel();
-        let (frame_tx, frames) = mpsc::sync_channel(1);
+        let tx_wake = tx.clone();
+        let (frame_tx, frames) = mpsc::sync_channel(2);
         let state = Arc::new(Mutex::new(Snapshot::default()));
         let st = state.clone();
         let worker = thread::spawn(move || {
@@ -142,6 +196,7 @@ impl Player {
                     st.clone(),
                     ctx.clone(),
                     prefs.player_height,
+                    tx_wake,
                 ),
                 Err(e) => {
                     if let Ok(mut s) = st.lock() {
@@ -216,6 +271,25 @@ struct Engine {
     update: unsafe extern "C" fn(Handle) -> u64,
     render: unsafe extern "C" fn(Handle, *mut Param) -> c_int,
     render_free: unsafe extern "C" fn(Handle),
+    set_update_callback:
+        unsafe extern "C" fn(Handle, Option<extern "C" fn(*mut c_void)>, *mut c_void),
+    report_swap: unsafe extern "C" fn(Handle),
+    wake: Option<Box<mpsc::Sender<Command>>>,
+}
+
+/// mpv render update callback: a new frame is ready to render.
+///
+/// Called from mpv's own thread; it only wakes the worker through the
+/// command channel so the frame is rendered immediately instead of on
+/// the next polling tick.
+extern "C" fn on_render_update(userdata: *mut c_void) {
+    if userdata.is_null() {
+        return;
+    }
+    // SAFETY: userdata is the boxed sender registered in `run`, kept
+    // alive in the engine until the callback is unregistered in Drop.
+    let sender = unsafe { &*(userdata as *const mpsc::Sender<Command>) };
+    let _ = sender.send(Command::Wake);
 }
 fn safe_c(s: &str) -> CString {
     CString::new(s.replace('\0', "")).unwrap_or_default()
@@ -307,6 +381,14 @@ impl Engine {
                 unsafe extern "C" fn(Handle, *mut Param) -> c_int
             );
             let render_free = sym!("mpv_render_context_free", unsafe extern "C" fn(Handle));
+            let set_update_callback = sym!(
+                "mpv_render_context_set_update_callback",
+                unsafe extern "C" fn(Handle, Option<extern "C" fn(*mut c_void)>, *mut c_void)
+            );
+            let report_swap = sym!(
+                "mpv_render_context_report_swap",
+                unsafe extern "C" fn(Handle)
+            );
             let h = create();
             if h.is_null() {
                 return Err("Unable to create libmpv engine".into());
@@ -326,6 +408,9 @@ impl Engine {
                 update,
                 render,
                 render_free,
+                set_update_callback,
+                report_swap,
+                wake: None,
             };
             for (k, v) in [
                 ("vo", "libmpv"),
@@ -337,12 +422,20 @@ impl Engine {
                 ("keep-open", "no"),
                 ("ytdl", "no"),
                 ("hwdec", if prefs.hardware { "auto-copy" } else { "no" }),
+                // Time-based cache: keep about two minutes of stream
+                // ahead (and half a minute behind for quick rewinds)
+                // instead of only a byte cap, so a slow network burst
+                // does not stall playback. The byte caps still bound
+                // memory on very high-bitrate streams.
                 ("cache", "yes"),
-                ("demuxer-max-bytes", "64MiB"),
+                ("cache-secs", "120"),
+                ("demuxer-readahead-secs", "60"),
+                ("demuxer-max-bytes", "128MiB"),
+                ("demuxer-max-back-bytes", "32MiB"),
                 ("sub-auto", "fuzzy"),
                 ("slang", "fa,fas,per,en"),
                 ("audio-display", "no"),
-                ("network-timeout", "20"),
+                ("network-timeout", "30"),
                 ("volume-max", "100"),
             ] {
                 (m.option)(h, safe_c(k).as_ptr(), safe_c(v).as_ptr());
@@ -427,7 +520,7 @@ impl Engine {
         }
         Ok(())
     }
-    fn snapshot(&self, s: &mut Snapshot) {
+    fn snapshot(&self, s: &mut Snapshot, tracks: bool) {
         if !s.ended || s.duration <= 0.0 {
             s.pos = self.num("time-pos");
             s.duration = self.num("duration");
@@ -446,6 +539,9 @@ impl Engine {
         );
         s.audio = self.str("audio-codec-name");
         s.loading = !s.ended && s.error.is_none() && (!s.ready || self.yes("paused-for-cache"));
+        if !tracks {
+            return;
+        }
         let count = (self.num("track-list/count") as usize).min(128);
         s.tracks = (0..count)
             .map(|i| {
@@ -478,9 +574,20 @@ impl Engine {
         state: Arc<Mutex<Snapshot>>,
         ctx: egui::Context,
         height: u32,
+        tx_wake: mpsc::Sender<Command>,
     ) {
+        // Wake the worker the moment mpv has a frame, instead of
+        // discovering it on the next polling tick.
+        let wake = Box::new(tx_wake);
+        unsafe {
+            (self.set_update_callback)(
+                self.r,
+                Some(on_render_update),
+                (&*wake as *const mpsc::Sender<Command>).cast_mut().cast(),
+            );
+        }
+        self.wake = Some(wake);
         let mut target = frame_size(height, 16. / 9.);
-        let mut raw = Vec::<u8>::new();
         let mut redraw = false;
         let mut pending_seek = start;
         let mut s = Snapshot::default();
@@ -489,6 +596,7 @@ impl Engine {
             s.loading = false;
         }
         let mut last = Instant::now() - Duration::from_secs(1);
+        let mut last_tracks = Instant::now() - Duration::from_secs(2);
         let mut running = true;
         while running {
             loop {
@@ -496,7 +604,7 @@ impl Engine {
                     Ok(c) => {
                         let mut result = Ok(());
                         let is_load = matches!(&c, Command::Load(..));
-                        if !matches!(c, Command::FrameAspect(_)) {
+                        if !matches!(c, Command::FrameAspect(_) | Command::Wake) {
                             s.notice = None;
                         }
                         match c {
@@ -507,6 +615,7 @@ impl Engine {
                                     redraw = true;
                                 }
                             }
+                            Command::Wake => {}
                             Command::Shutdown => {
                                 running = false;
                                 break;
@@ -604,35 +713,46 @@ impl Engine {
             // A paused stream may never signal another frame after a resize.
             if unsafe { (self.update)(self.r) } & 1 != 0 || (redraw && s.ready) {
                 let [w, h] = target;
-                let stride = w * 4;
-                raw.resize(stride * h + 64, 0);
-                let offset = (64 - (raw.as_ptr() as usize % 64)) % 64;
+                // Render straight into the buffer that is sent to the
+                // UI: no intermediate copy of the whole frame. Rows
+                // are already 64-byte aligned (width is a multiple of
+                // 16 pixels), which is what the software renderer wants.
+                let mut rgba = vec![0u8; w * h * 4];
                 let mut size = [w as c_int, h as c_int];
                 let fmt = safe_c("rgb0");
-                let mut stride = stride;
+                let mut stride = w * 4;
                 let mut block = 0i32;
                 let mut params = [
                     p(17, size.as_mut_ptr().cast()),
                     p(18, fmt.as_ptr() as *mut _),
                     p(19, (&mut stride as *mut usize).cast()),
-                    p(20, unsafe { raw.as_mut_ptr().add(offset) }.cast()),
+                    p(20, rgba.as_mut_ptr().cast()),
                     p(12, (&mut block as *mut i32).cast()),
                     p(0, ptr::null_mut()),
                 ];
                 let res = unsafe { (self.render)(self.r, params.as_mut_ptr()) };
                 if res >= 0 {
-                    let mut rgba = raw[offset..offset + stride * h].to_vec();
-                    for pix in rgba.chunks_exact_mut(4) {
-                        pix[3] = 255;
-                    }
+                    force_opaque(&mut rgba);
                     // Retry a paused resize if the previous frame is still queued.
                     let sent = tx.try_send(Frame { size: target, rgba }).is_ok();
                     redraw &= !sent;
+                    if sent {
+                        // Tell mpv the frame is on its way to the
+                        // screen so its timing stays honest.
+                        unsafe { (self.report_swap)(self.r) };
+                    }
                     ctx.request_repaint();
                 }
             }
             if last.elapsed() > Duration::from_millis(250) {
-                self.snapshot(&mut s);
+                // Track lists change rarely; reading every track
+                // property four times a second steals worker time
+                // from rendering. Refresh them about once a second.
+                let tracks = last_tracks.elapsed() > Duration::from_millis(1000);
+                if tracks {
+                    last_tracks = Instant::now();
+                }
+                self.snapshot(&mut s, tracks);
                 if let Ok(mut g) = state.lock() {
                     *g = s.clone();
                 }
@@ -647,6 +767,9 @@ impl Drop for Engine {
     fn drop(&mut self) {
         unsafe {
             if !self.r.is_null() {
+                // Unregister before freeing the boxed sender the
+                // callback dereferences.
+                (self.set_update_callback)(self.r, None, ptr::null_mut());
                 (self.render_free)(self.r);
             }
             if !self.h.is_null() {
@@ -658,6 +781,21 @@ impl Drop for Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn frame_buffer_becomes_image_without_copy() {
+        let mut rgba = vec![10u8, 20, 30, 0, 40, 50, 60, 0, 70, 80, 90, 0];
+        force_opaque(&mut rgba);
+        assert_eq!(rgba, [10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255]);
+        let ptr = rgba.as_ptr();
+        let image = Frame { size: [3, 1], rgba }.into_image();
+        assert_eq!(image.size, [3, 1]);
+        assert_eq!(image.pixels.len(), 3);
+        // Same allocation, reinterpreted: no per-frame copy.
+        assert_eq!(image.pixels.as_ptr().cast::<u8>(), ptr);
+        assert_eq!(image.pixels[0], egui::Color32::from_rgb(10, 20, 30));
+        assert_eq!(image.pixels[2], egui::Color32::from_rgb(70, 80, 90));
+    }
+
     #[test]
     fn renderer_tracks_window_aspect_with_aligned_rows() {
         for aspect in [16. / 9., 4. / 3., 2560. / 1080., 1920. / 1020., 9. / 16.] {
