@@ -100,6 +100,7 @@ pub struct App {
     release: Option<Release>,
     update_rx: Option<mpsc::Receiver<Result<(), String>>>,
     update_done: bool,
+    window_frame: crate::window_frame::WindowFrame,
 }
 fn version_newer(tag: &str) -> bool {
     let parse = |v: &str| {
@@ -174,7 +175,9 @@ fn appimage_update(asset: String, sums: String) -> Result<(), String> {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        Self::from_context(&cc.egui_ctx, Library::load(), true)
+        let mut app = Self::from_context(&cc.egui_ctx, Library::load(), true);
+        app.window_frame = crate::window_frame::WindowFrame::new(cc);
+        app
     }
     fn from_context(ctx: &Context, lib: Library, live: bool) -> Self {
         install_appearance(ctx);
@@ -234,6 +237,7 @@ impl App {
             release: None,
             update_rx: None,
             update_done: false,
+            window_frame: Default::default(),
         };
         if live {
             s.home_load(ctx);
@@ -2657,7 +2661,7 @@ impl App {
             }
         });
         panel(p).show(ui, |ui| {
-            ui.label(display("CCloud 2.2.5   ·   by Hossein Pira", 22., p.text));
+            ui.label(display("CCloud 2.2.6   ·   by Hossein Pira", 22., p.text));
             label(ui, "Rust · egui · libmpv · MIT", 15., p.accent);
             label(
                 ui,
@@ -3055,6 +3059,15 @@ impl eframe::App for App {
         }
     }
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        // Keep the undecorated window truly borderless on Windows so the
+        // drawn UI and the pointer coordinates stay aligned (issue #2).
+        let (maximized, fullscreen) = ctx.input(|i| {
+            (
+                i.viewport().maximized.unwrap_or(false),
+                i.viewport().fullscreen.unwrap_or(false),
+            )
+        });
+        self.window_frame.maintain(maximized, fullscreen);
         self.draw(ctx);
     }
 }

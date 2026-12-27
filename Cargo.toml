@@ -1,6 +1,6 @@
 [package]
 name = "ccloud"
-version = "2.2.5"
+version = "2.2.6"
 edition = "2021"
 authors = ["Hossein Pira"]
 license = "MIT"
@@ -24,7 +24,12 @@ unicode-bidi = "0.3"
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
+raw-window-handle = "0.6"
 
 [profile.release]
 opt-level = 3
