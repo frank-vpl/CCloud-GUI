@@ -536,7 +536,6 @@ impl App {
     }
     fn top(&mut self, ctx: &Context) {
         let p = self.p();
-        let fa = self.lib.preferences.persian;
         TopBottomPanel::top("window_chrome")
             .exact_height(44.)
             .frame(
@@ -545,59 +544,46 @@ impl App {
                     .inner_margin(Margin::symmetric(10, 4)),
             )
             .show(ctx, |ui| {
-                ui.with_layout(
-                    if fa {
-                        Layout::right_to_left(Align::Center)
-                    } else {
-                        Layout::left_to_right(Align::Center)
-                    },
-                    |ui| {
-                        ui.add_space(4.);
-                        let (r, drag) = ui.allocate_exact_size(
-                            vec2((ui.available_width() - 140.).max(60.), 36.),
-                            Sense::click_and_drag(),
-                        );
-                        let mark = Rect::from_center_size(
-                            pos2(
-                                if fa { r.right() - 16. } else { r.left() + 16. },
-                                r.center().y,
-                            ),
-                            vec2(27., 27.),
-                        );
-                        Image::new((self.logo.id(), mark.size())).paint_at(ui, mark);
-                        let txt = if fa {
-                            Rect::from_min_max(r.min, r.max - vec2(39., 0.))
-                        } else {
-                            Rect::from_min_max(r.min + vec2(39., 0.), r.max)
-                        };
-                        paint_line(ui.painter(), txt, "CCloud", 20., true, p.text, edge(fa));
-                        if drag.drag_started() {
-                            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-                        }
-                        let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-                        if drag.double_clicked() {
-                            ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
-                        }
-                        if icon_button(ui, Icon::Minus, self.tr("کوچک کردن", "Minimize"), p)
-                            .clicked()
-                        {
-                            ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
-                        }
-                        if icon_button(
-                            ui,
-                            Icon::Square,
-                            self.tr("بزرگ‌نمایی", "Maximize / restore"),
-                            p,
-                        )
-                        .clicked()
-                        {
-                            ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
-                        }
-                        if icon_button(ui, Icon::Close, self.tr("بستن", "Close"), p).clicked() {
-                            ctx.send_viewport_cmd(ViewportCommand::Close);
-                        }
-                    },
-                );
+                // Window chrome never mirrors with the interface language:
+                // the brand stays left and minimize/maximize/close stay at
+                // the right in that order, as on native Windows, even in
+                // Persian RTL mode. Only the catalog below is RTL.
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.add_space(4.);
+                    let (r, drag) = ui.allocate_exact_size(
+                        vec2((ui.available_width() - 140.).max(60.), 36.),
+                        Sense::click_and_drag(),
+                    );
+                    let mark =
+                        Rect::from_center_size(pos2(r.left() + 16., r.center().y), vec2(27., 27.));
+                    Image::new((self.logo.id(), mark.size())).paint_at(ui, mark);
+                    let txt = Rect::from_min_max(r.min + vec2(39., 0.), r.max);
+                    paint_line(ui.painter(), txt, "CCloud", 20., true, p.text, edge(false));
+                    if drag.drag_started() {
+                        ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+                    }
+                    let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                    if drag.double_clicked() {
+                        ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
+                    }
+                    if icon_button(ui, Icon::Minus, self.tr("کوچک کردن", "Minimize"), p).clicked()
+                    {
+                        ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+                    }
+                    if icon_button(
+                        ui,
+                        Icon::Square,
+                        self.tr("بزرگ‌نمایی", "Maximize / restore"),
+                        p,
+                    )
+                    .clicked()
+                    {
+                        ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
+                    }
+                    if icon_button(ui, Icon::Close, self.tr("بستن", "Close"), p).clicked() {
+                        ctx.send_viewport_cmd(ViewportCommand::Close);
+                    }
+                });
             });
     }
     fn nav_row(&mut self, ui: &mut Ui, pg: Page, ic: Icon, ctx: &Context) {
@@ -2661,7 +2647,7 @@ impl App {
             }
         });
         panel(p).show(ui, |ui| {
-            ui.label(display("CCloud 2.2.7   ·   by Hossein Pira", 22., p.text));
+            ui.label(display("CCloud 2.2.8   ·   by Hossein Pira", 22., p.text));
             label(ui, "Rust · egui · libmpv · MIT", 15., p.accent);
             label(
                 ui,
@@ -3165,6 +3151,50 @@ mod tests {
             assert!(copied.contains("2026") && copied.contains("IMDb 8.2"));
             assert!(copied.ends_with(&m.description));
             assert!(!copied.contains("private.mp4"));
+        }
+    }
+
+    #[test]
+    fn window_controls_stay_right_in_persian() {
+        for fa in [true, false] {
+            let ctx = Context::default();
+            let mut app = App::from_context(&ctx, Library::default(), false);
+            app.lib.preferences.persian = fa;
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200., 800.))),
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| app.top(ctx));
+            // Glyphs painted in the 44px title bar: minus (path), maximize
+            // (rect), close (two paths). The panel background is full width
+            // and the brand is an image plus text, so neither is counted.
+            let mut centers = Vec::new();
+            for clipped in out.shapes {
+                match clipped.shape {
+                    Shape::Path(path) if path.points.iter().all(|p| p.y < 44.) => {
+                        centers.push(
+                            path.points.iter().map(|p| p.x).sum::<f32>() / path.points.len() as f32,
+                        );
+                    }
+                    Shape::Rect(rect)
+                        if rect.rect.max.y <= 44.
+                            && rect.rect.width() < 100.
+                            && rect.rect.center().x > 600. =>
+                    {
+                        centers.push(rect.rect.center().x);
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(centers.len(), 4, "persian={fa} centers={centers:?}");
+            assert!(
+                centers[0] < centers[1] && centers[1] < centers[2] && centers[2] == centers[3],
+                "minimize, maximize, close must run left to right: persian={fa} {centers:?}"
+            );
+            assert!(
+                centers[0] > 1000. && centers[3] < 1190.,
+                "controls must hug the right edge: persian={fa} {centers:?}"
+            );
         }
     }
 

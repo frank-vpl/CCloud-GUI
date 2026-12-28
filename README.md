@@ -79,6 +79,7 @@
 - [Testing and Quality](#testing-and-quality)
 - [Release Pipeline](#release-pipeline)
 - [Changelog](#changelog)
+  - [Version 2.2.8](#version-228)
   - [Version 2.2.7](#version-227)
   - [Version 2.2.6](#version-226)
   - [Version 2.2.5](#version-225)
@@ -95,7 +96,7 @@ The interface is Persian and right-to-left by default, with a complete English m
 
 Playback is handled by an integrated **libmpv** engine with a custom full-screen overlay: controls fade away while you watch, subtitles can be recolored and resized live, and hardware decoding is used when the system supports it.
 
-> **Project status:** version `2.2.7` is the current release. Everything in this document describes the codebase on `master`, including improvements queued for the next version.
+> **Project status:** version `2.2.8` is the current release. Everything in this document describes the codebase on `master`, including improvements queued for the next version.
 
 ---
 
@@ -303,7 +304,7 @@ Downloads are resumable with HTTP byte ranges and `If-Range` validation. If a se
 
 | Item | Value |
 | --- | --- |
-| Current version | `2.2.7` |
+| Current version | `2.2.8` |
 | Platforms | Windows 10/11 x64 · Linux x86_64 (Debian 12+, Ubuntu 22.04+) · macOS Intel + Apple Silicon |
 | Interface languages | Persian (RTL, default) and English |
 | Data file | `CCloud-Rust/library.json` in the local app data directory |
@@ -396,7 +397,7 @@ The screenshots in this README are headless renders of the actual UI. The downlo
 Releases are built by the manual [GitHub Actions workflow](.github/workflows/build.yaml), with [version validation](scripts/version.py), [packaging](scripts/package.py), and [artifact verification](scripts/verify.py).
 
 1. Go to **Actions → CCloud • Build all platforms → Run workflow** and select a trusted branch.
-2. Enter a version such as `2.2.7` or `v2.2.7`.
+2. Enter a version such as `2.2.8` or `v2.2.8`.
 3. Leave **Publish** off to keep outputs in the run's artifact list. Turn it on to create a new tag and GitHub release with all eight packages, a versioned source ZIP, and SHA-256 checksums. Use a fresh tag for every release.
 4. Download the operating-system artifact you need, or the combined **Release-VERSION** artifact. Extract the outer Actions ZIP before opening a package.
 
@@ -405,6 +406,10 @@ The Windows runner uploads the portable ZIP; a separate Ubuntu job builds the NS
 ---
 
 ## Changelog
+
+### Version 2.2.8
+
+- **Window controls stay put:** in Persian mode the minimize, maximize and close buttons no longer mirror to the left side of the title bar with the right-to-left layout. Window chrome now always matches native Windows — brand on the left, minimize, maximize and close on the right in that order — while the catalog itself stays fully right-to-left.
 
 ### Version 2.2.7
 
