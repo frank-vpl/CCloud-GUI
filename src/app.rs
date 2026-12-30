@@ -4,6 +4,7 @@ use crate::{
     downloads::{Downloads, Status},
     images::Images,
     model::*,
+    keep_awake::{desired, KeepAwake, Playback as AwakePlayback},
     playback_window::PlaybackWindow,
     player::{Command as Pc, Player},
     rtl::visual,
@@ -55,6 +56,7 @@ struct Playing {
     texture: Option<TextureHandle>,
     window: PlaybackWindow,
     hud: crate::cinema::Hud,
+    keep_awake: KeepAwake,
     last_save: Instant,
     auto_advanced: bool,
 }
@@ -494,6 +496,20 @@ impl App {
                 }
             }
             let s = pl.engine.snapshot();
+            let visible = ctx.input(|i| {
+                let viewport = i.viewport();
+                viewport.minimized != Some(true) && viewport.occluded != Some(true)
+            });
+            pl.keep_awake.sync(desired(&AwakePlayback {
+                ready: s.ready,
+                loading: s.loading,
+                paused: s.paused,
+                ended: s.ended,
+                error: s.error.is_some(),
+                has_video: s.has_video,
+                has_audio: s.has_audio,
+                visible,
+            }));
             if pl.last_save.elapsed() >= Duration::from_secs(8) && s.ready && s.pos > 0.0 {
                 self.lib.remember(&pl.queue[pl.index], s.pos, s.duration);
                 self.lib.preferences.volume = s.volume;
@@ -1711,12 +1727,12 @@ impl App {
         };
         // A retry inherits the existing window's placement without a fullscreen flash.
         self.save_player();
-        let (back, window) = if let Some(previous) = self.playing.take() {
-            (previous.return_page, previous.window)
+        let (back, window, keep_awake) = if let Some(previous) = self.playing.take() {
+            (previous.return_page, previous.window, previous.keep_awake)
         } else {
             let mut mode = PlaybackWindow::default();
             mode.set(ctx, self.lib.preferences.fullscreen_on_play);
-            (self.page, mode)
+            (self.page, mode, KeepAwake::default())
         };
         let start = if self.lib.preferences.resume {
             self.lib.position(&item.key)
@@ -1732,6 +1748,7 @@ impl App {
             texture: None,
             window,
             hud: Default::default(),
+            keep_awake,
             last_save: Instant::now(),
             auto_advanced: false,
         });
@@ -2647,7 +2664,7 @@ impl App {
             }
         });
         panel(p).show(ui, |ui| {
-            ui.label(display("CCloud 2.2.8   ·   by Hossein Pira", 22., p.text));
+            ui.label(display("CCloud 2.2.9   ·   by Hossein Pira", 22., p.text));
             label(ui, "Rust · egui · libmpv · MIT", 15., p.accent);
             label(
                 ui,
@@ -3235,6 +3252,7 @@ mod tests {
             texture: Some(tex),
             window: PlaybackWindow::default(),
             hud: Default::default(),
+            keep_awake: KeepAwake::default(),
             last_save: Instant::now(),
             auto_advanced: false,
         });

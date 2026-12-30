@@ -5,6 +5,7 @@ mod cinema;
 mod downloads;
 mod film;
 mod images;
+mod keep_awake;
 mod model;
 mod playback_window;
 mod player;

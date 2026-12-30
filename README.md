@@ -79,6 +79,7 @@
 - [Testing and Quality](#testing-and-quality)
 - [Release Pipeline](#release-pipeline)
 - [Changelog](#changelog)
+  - [Version 2.2.9](#version-229)
   - [Version 2.2.8](#version-228)
   - [Version 2.2.7](#version-227)
   - [Version 2.2.6](#version-226)
@@ -96,7 +97,7 @@ The interface is Persian and right-to-left by default, with a complete English m
 
 Playback is handled by an integrated **libmpv** engine with a custom full-screen overlay: controls fade away while you watch, subtitles can be recolored and resized live, and hardware decoding is used when the system supports it.
 
-> **Project status:** version `2.2.8` is the current release. Everything in this document describes the codebase on `master`, including improvements queued for the next version.
+> **Project status:** version `2.2.9` is the current release. Everything in this document describes the codebase on `master`, including improvements queued for the next version.
 
 ---
 
@@ -218,6 +219,7 @@ Looking for the mobile and TV experience? Download **CCloud for Android** — ph
 - Full-screen player with a custom overlay that fades while watching; a paused video or open panel keeps the controls visible.
 - Fit and fill modes, aspect and zoom control, playback speed, looping, frame capture, and audio/subtitle track selection with timing adjustment.
 - Hardware decoding when supported, with a selectable software rendering height (480, 720, or 1080 lines).
+- The display and system stay awake during video playback on Windows, Linux, and macOS; pausing, ending, or leaving the player releases the request, and audio-only playback never holds the display on.
 - Buffered seek bar, volume control, and complete keyboard operation.
 
 ### Subtitles
@@ -304,7 +306,7 @@ Downloads are resumable with HTTP byte ranges and `If-Range` validation. If a se
 
 | Item | Value |
 | --- | --- |
-| Current version | `2.2.8` |
+| Current version | `2.2.9` |
 | Platforms | Windows 10/11 x64 · Linux x86_64 (Debian 12+, Ubuntu 22.04+) · macOS Intel + Apple Silicon |
 | Interface languages | Persian (RTL, default) and English |
 | Data file | `CCloud-Rust/library.json` in the local app data directory |
@@ -397,7 +399,7 @@ The screenshots in this README are headless renders of the actual UI. The downlo
 Releases are built by the manual [GitHub Actions workflow](.github/workflows/build.yaml), with [version validation](scripts/version.py), [packaging](scripts/package.py), and [artifact verification](scripts/verify.py).
 
 1. Go to **Actions → CCloud • Build all platforms → Run workflow** and select a trusted branch.
-2. Enter a version such as `2.2.8` or `v2.2.8`.
+2. Enter a version such as `2.2.9` or `v2.2.9`.
 3. Leave **Publish** off to keep outputs in the run's artifact list. Turn it on to create a new tag and GitHub release with all eight packages, a versioned source ZIP, and SHA-256 checksums. Use a fresh tag for every release.
 4. Download the operating-system artifact you need, or the combined **Release-VERSION** artifact. Extract the outer Actions ZIP before opening a package.
 
@@ -406,6 +408,11 @@ The Windows runner uploads the portable ZIP; a separate Ubuntu job builds the NS
 ---
 
 ## Changelog
+
+### Version 2.2.9
+
+- **Screen stays awake during playback:** the desktop player now asks Windows, Linux, and macOS to keep the display and system awake while a video is playing or buffering, so the screen no longer turns off or locks mid-film after the idle timeout. Pausing, ending, minimizing, or leaving the player releases the request; audio-only playback keeps only the system awake, and manual sleep or closing the laptop lid is not blocked.
+- **Graphical release downloads:** release notes now carry a Veloce-style Downloads table with per-OS badge buttons and download counters for every package, the source ZIP, and the SHA-256 checksums.
 
 ### Version 2.2.8
 
