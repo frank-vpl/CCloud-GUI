@@ -121,6 +121,12 @@ def linux():
         tool = WORK / 'nfpm'
         tool.write_bytes(tg.extractfile(next(p for p in tg if Path(p.name).name == 'nfpm' and p.isfile())).read())
         tool.chmod(0o755)
+    # Bundle libmpv + transitive media libraries (glibc 2.35 floor
+    # on this runner) before packaging so DEB/RPM/AppImage/tar all
+    # carry the same offline media stack.
+    run(sys.executable, 'scripts/linux-bundle.py', app)
+    for name in ('GPL-2', 'GPL-3', 'LGPL-2.1', 'LGPL-3'):
+        shutil.copy2(Path('/usr/share/common-licenses') / name, docs)
     symbols = sp.check_output(['objdump', '-T', binary], text=True)
     minimum = max([35] + [int(v) for v in re.findall(r'GLIBC_2\.(\d+)', symbols)])
     config = WORK / 'nfpm.yaml'
@@ -136,19 +142,14 @@ def linux():
     with base.open('rb') as f:
         runtime = f.read(944632)
         assert f.read(4) == b'hsqs'
-    run('unsquashfs', '-no-progress', '-offset', len(runtime), '-d', WORK / 'media',
-        base, 'usr/lib', 'usr/share/doc')
-    run(sys.executable, 'scripts/linux-media.py', WORK / 'media', app)
-    for name in ('GPL-2', 'GPL-3', 'LGPL-2.1', 'LGPL-3'):
-        shutil.copy2(Path('/usr/share/common-licenses') / name, docs)
     shutil.copy2('packaging/AppRun', app)
     (app / 'AppRun').chmod(0o755)
     shutil.copy2(icons / 'ccloud.png', app)
     shutil.copy2('packaging/ccloud.desktop', app)
     (app / '.DirIcon').symlink_to('ccloud.png')
     (app / 'README.txt').write_text(f'CCloud {VERSION} by Hossein Pira. Run ./AppRun. Requires glibc 2.{minimum}+. '
-        'Bundled CCloud v1.0.4 media libraries target glibc 2.39+. See usr/share/doc. '
-        'On older systems install libmpv.so.2.')
+        'libmpv and its media libraries are bundled in usr/lib/ccloud for offline playback; '
+        'only the system C/C++ runtime and graphics/driver libraries are used. See usr/share/doc.')
     with tarfile.open(OUT / 'CCloud-linux.tar.gz', 'w:gz', compresslevel=5) as tg:
         tg.add(app, arcname='CCloud')
     squash = WORK / 'app.squashfs'
