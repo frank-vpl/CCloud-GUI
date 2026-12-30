@@ -42,6 +42,12 @@ def resolve(name):
         candidate = folder / name
         if candidate.is_file():
             return candidate
+        # Some libraries live in a private subdir (e.g.
+        # libpulsecommon under pulseaudio/); the app preloads the
+        # flat bundle by path, so flattening them is fine.
+        for candidate in sorted(folder.glob(f'*/{name}')):
+            if candidate.is_file():
+                return candidate
     return None
 
 
