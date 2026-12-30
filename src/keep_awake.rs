@@ -185,11 +185,9 @@ mod platform {
     use std::ffi::{c_char, c_void, CString};
 
     type CfStringRef = *const c_void;
-    type CfStringCreate =
-        unsafe extern "C" fn(*const c_void, *const c_char, u32) -> CfStringRef;
+    type CfStringCreate = unsafe extern "C" fn(*const c_void, *const c_char, u32) -> CfStringRef;
     type CfRelease = unsafe extern "C" fn(CfStringRef);
-    type AssertionCreate =
-        unsafe extern "C" fn(CfStringRef, u32, CfStringRef, *mut u32) -> i32;
+    type AssertionCreate = unsafe extern "C" fn(CfStringRef, u32, CfStringRef, *mut u32) -> i32;
     type AssertionRelease = unsafe extern "C" fn(u32) -> i32;
 
     const UTF8: u32 = 0x0800_0100;
@@ -215,17 +213,13 @@ mod platform {
     pub fn acquire(mode: Mode) -> Result<Guard, String> {
         // SAFETY: loading system frameworks by absolute path.
         let core_foundation = unsafe {
-            Library::new(
-                "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
-            )
+            Library::new("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
         }
         .map_err(|e| e.to_string())?;
         // SAFETY: loading a system framework by absolute path.
-        let iokit =
-            unsafe { Library::new("/System/Library/Frameworks/IOKit.framework/IOKit") }
-                .map_err(|e| e.to_string())?;
-        let create_string: CfStringCreate =
-            symbol(&core_foundation, b"CFStringCreateWithCString")?;
+        let iokit = unsafe { Library::new("/System/Library/Frameworks/IOKit.framework/IOKit") }
+            .map_err(|e| e.to_string())?;
+        let create_string: CfStringCreate = symbol(&core_foundation, b"CFStringCreateWithCString")?;
         let release_string: CfRelease = symbol(&core_foundation, b"CFRelease")?;
         let create: AssertionCreate = symbol(&iokit, b"IOPMAssertionCreateWithName")?;
         let release: AssertionRelease = symbol(&iokit, b"IOPMAssertionRelease")?;
@@ -347,8 +341,7 @@ mod platform {
     type MessageAppendArgs = unsafe extern "C" fn(*mut c_void, i32, ...) -> i32;
     type SendWithReplyAndBlock =
         unsafe extern "C" fn(*mut c_void, *mut c_void, i32, *mut DbusError) -> *mut c_void;
-    type MessageGetArgs =
-        unsafe extern "C" fn(*mut c_void, *mut DbusError, i32, ...) -> i32;
+    type MessageGetArgs = unsafe extern "C" fn(*mut c_void, *mut DbusError, i32, ...) -> i32;
     type MessageUnref = unsafe extern "C" fn(*mut c_void);
 
     struct Dbus {
@@ -498,13 +491,7 @@ mod platform {
             // the variadic list matches the expected signature.
             let ok = unsafe {
                 (self.error_init)(&mut error);
-                (self.message_get_args)(
-                    reply,
-                    &mut error,
-                    TYPE_UINT32,
-                    &mut value,
-                    TYPE_INVALID,
-                )
+                (self.message_get_args)(reply, &mut error, TYPE_UINT32, &mut value, TYPE_INVALID)
             };
             // SAFETY: reply is ours and unreferenced once.
             unsafe { (self.message_unref)(reply) };
@@ -669,12 +656,7 @@ mod platform {
                 |dbus, message| {
                     // SAFETY: signature is (u) for every service.
                     unsafe {
-                        (dbus.message_append_args)(
-                            message,
-                            TYPE_UINT32,
-                            &cookie,
-                            TYPE_INVALID,
-                        ) != 0
+                        (dbus.message_append_args)(message, TYPE_UINT32, &cookie, TYPE_INVALID) != 0
                     }
                 },
             ) {
