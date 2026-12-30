@@ -496,10 +496,8 @@ impl App {
                 }
             }
             let s = pl.engine.snapshot();
-            let visible = ctx.input(|i| {
-                let viewport = i.viewport();
-                viewport.minimized != Some(true) && viewport.occluded != Some(true)
-            });
+            // egui 0.31 reports minimized but not occlusion.
+            let visible = ctx.input(|i| i.viewport().minimized != Some(true));
             pl.keep_awake.sync(desired(&AwakePlayback {
                 ready: s.ready,
                 loading: s.loading,
