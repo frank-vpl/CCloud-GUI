@@ -261,7 +261,7 @@ impl Drop for Player {
     }
 }
 struct Engine {
-    _lib: Library,
+    _lib: Vec<Library>,
     h: Handle,
     r: Handle,
     destroy: unsafe extern "C" fn(Handle),
@@ -305,8 +305,55 @@ impl Engine {
     fn new(prefs: &Preferences) -> Result<Self, String> {
         unsafe {
             let mut candidates = Vec::new();
+            let mut preloaded: Vec<Library> = Vec::new();
             if let Ok(path) = std::env::var("CCLOUD_MPV_LIBRARY") {
                 candidates.push(std::path::PathBuf::from(path));
+            } else if cfg!(target_os = "linux") {
+                // Offline bundle: Linux packages ship libmpv and its
+                // media libraries in ../lib/ccloud (DEB/RPM/AppImage/
+                // tar). Preload them by path in dependency order so
+                // libmpv's DT_NEEDED entries resolve to the bundled
+                // copies without rpath or LD_LIBRARY_PATH.
+                if let Ok(exe) = std::env::current_exe() {
+                    if let Some(dir) = exe.parent() {
+                        for bundle in [dir.join("../lib/ccloud"), dir.join("lib/ccloud")] {
+                            let mut libs: Vec<std::path::PathBuf> = std::fs::read_dir(&bundle)
+                                .map(|entries| {
+                                    entries
+                                        .flatten()
+                                        .map(|e| e.path())
+                                        .filter(|p| {
+                                            p.file_name().is_some_and(|n| {
+                                                n.to_string_lossy().contains(".so")
+                                            })
+                                        })
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            if libs.is_empty() {
+                                continue;
+                            }
+                            libs.sort();
+                            for _ in 0..libs.len() {
+                                let before = libs.len();
+                                libs.retain(|path| match Library::new(path) {
+                                    Ok(lib) => {
+                                        preloaded.push(lib);
+                                        false
+                                    }
+                                    Err(_) => true,
+                                });
+                                if libs.is_empty() || libs.len() == before {
+                                    break;
+                                }
+                            }
+                            for name in ["libmpv.so.2", "libmpv.so.1", "libmpv.so"] {
+                                candidates.push(bundle.join(name));
+                            }
+                            break;
+                        }
+                    }
+                }
             }
             let names = if cfg!(target_os = "windows") {
                 vec!["mpv-2.dll", "libmpv-2.dll"]
@@ -397,8 +444,9 @@ impl Engine {
             if h.is_null() {
                 return Err("Unable to create libmpv engine".into());
             }
+            preloaded.push(lib);
             let mut m = Self {
-                _lib: lib,
+                _lib: preloaded,
                 h,
                 r: ptr::null_mut(),
                 destroy,

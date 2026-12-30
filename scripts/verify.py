@@ -50,4 +50,31 @@ with zipfile.ZipFile(root / 'CCloud-macos-universal.zip') as archive:
 with tarfile.open(root / 'CCloud-linux.tar.gz') as tg:
     assert tg.getmember('CCloud/AppRun').mode & 0o111
     assert tg.getmember('CCloud/usr/bin/ccloud').mode & 0o111
-    assert tg.getmember('CCloud/usr/lib/libmpv.so.2').size > 100000
+    names = tg.getnames()
+    bundled = [n for n in names if n.startswith('CCloud/usr/lib/ccloud/libmpv.so.')]
+    assert bundled and tg.getmember(bundled[0]).size > 100000, names
+    assert sum(n.startswith('CCloud/usr/lib/ccloud/') for n in names) > 10, names
+# DEB carries the same offline bundle and no libmpv dependency.
+import io
+deb = (root / 'CCloud-linux-x86_64.deb').read_bytes()
+assert b'libmpv2' not in deb and b'libmpv1' not in deb
+offset = 8
+payload = None
+while offset < len(deb):
+    header = deb[offset:offset + 60]
+    name = header[:16].decode().strip()
+    size = int(header[48:58].decode().strip())
+    body = deb[offset + 60:offset + 60 + size]
+    if name.startswith('data.tar'):
+        payload = body
+    offset += 60 + size + (size % 2)
+assert payload, 'deb data.tar missing'
+with tarfile.open(fileobj=io.BytesIO(payload)) as tg:
+    names = tg.getnames()
+    assert any('usr/lib/ccloud/libmpv.so.' in n for n in names), names
+    assert sum('usr/lib/ccloud/' in n for n in names) > 10, names
+# RPM header dependency strings are uncompressed; payload file list too.
+rpm = (root / 'CCloud-linux-x86_64.rpm').read_bytes()
+assert b'libmpv.so.2()(64bit)' not in rpm
+assert b'/usr/lib/ccloud' in rpm or b'lib/ccloud' in rpm
+print('Offline Linux bundle verified in tar.gz, DEB and RPM')

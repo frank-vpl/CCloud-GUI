@@ -7,7 +7,11 @@ https://github.com/rastikerdar/vazirmatn
 Rust crates and versions are pinned in Cargo.lock in the source distribution.
 Their manifests and license notices are available at https://crates.io.
 
-mpv and FFmpeg are used through libmpv. Linux uses the system media libraries.
+mpv and FFmpeg are used through libmpv. Linux packages bundle libmpv and its
+transitive media libraries (Ubuntu 22.04 builds, glibc 2.35 floor) in
+usr/lib/ccloud for offline playback; per-package copyright notices are in
+usr/share/doc/ccloud/third-party. Only the C/C++ runtime and graphics/driver
+dispatch libraries come from the target system.
 mpv is GPL-2.0-or-later by default, or LGPL-2.1-or-later in compatible builds.
 FFmpeg licensing depends on the build configuration and included codecs.
 https://github.com/mpv-player/mpv

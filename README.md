@@ -132,7 +132,7 @@ Windows 10 and Windows 11 (64-bit) are supported. The C runtime is statically li
 
 ### Linux
 
-Install the DEB or RPM with your distribution's package manager so it can resolve libmpv and the desktop dependencies automatically:
+Install the DEB or RPM with your distribution's package manager. libmpv and its media libraries are bundled inside every Linux package (`usr/lib/ccloud`), so playback works offline with no system libmpv to download; the package manager only resolves base system pieces (C/C++ runtime, graphics/driver and X11/Wayland client libraries, `zenity` for file dialogs, CA certificates), which a normal desktop install already has:
 
 ```bash
 sudo apt install ./CCloud-linux-x86_64.deb   # Debian / Ubuntu
@@ -141,7 +141,7 @@ sudo dnf install ./CCloud-linux-x86_64.rpm   # Fedora / RHEL
 
 Linux builds target **glibc 2.35 or later**, so **Debian 12 and Ubuntu 22.04 or newer** are supported.
 
-The AppImage and tar archive include the media libraries for glibc 2.39 or later; on older systems they automatically fall back to the system libmpv (install the `libmpv2` or `libmpv1` package). The AppImage can run without FUSE through extraction:
+All Linux formats (DEB, RPM, AppImage, tar.gz) carry the same bundled media libraries targeting glibc 2.35, so Debian 12 / Ubuntu 22.04 and newer play offline out of the box. The AppImage can run without FUSE through extraction:
 
 ```bash
 chmod +x CCloud-linux-x86_64.AppImage
@@ -412,6 +412,7 @@ The Windows runner uploads the portable ZIP; a separate Ubuntu job builds the NS
 ### Version 2.2.9
 
 - **Screen stays awake during playback:** the desktop player now asks Windows, Linux, and macOS to keep the display and system awake while a video is playing or buffering, so the screen no longer turns off or locks mid-film after the idle timeout. Pausing, ending, minimizing, or leaving the player releases the request; audio-only playback keeps only the system awake, and manual sleep or closing the laptop lid is not blocked.
+- **Offline Linux bundle:** DEB, RPM, AppImage, and tar.gz now ship libmpv and its transitive media libraries preinstalled in `usr/lib/ccloud` (glibc 2.35 floor, Debian 12 / Ubuntu 22.04 and newer), so playback needs no internet and no system libmpv. Only base system pieces remain external: the C/C++ runtime, graphics/driver libraries (OpenGL/EGL/Vulkan/VA-API/VDPAU/DRM), X11/Wayland client libraries, `zenity` for file dialogs, and CA certificates.
 - **Graphical release downloads:** release notes now carry a Veloce-style Downloads table with per-OS badge buttons and download counters for every package, the source ZIP, and the SHA-256 checksums.
 
 ### Version 2.2.8

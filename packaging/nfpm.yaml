@@ -17,6 +17,9 @@ contents:
     dst: /usr/share/applications/ccloud.desktop
   - src: stage/linux/usr/share/icons/hicolor/256x256/apps/ccloud.png
     dst: /usr/share/icons/hicolor/256x256/apps/ccloud.png
+  - src: stage/linux/usr/lib/ccloud/
+    dst: /usr/lib/ccloud
+    type: tree
   - src: stage/linux/usr/share/doc/ccloud/
     dst: /usr/share/doc/ccloud
     type: tree
@@ -24,7 +27,13 @@ overrides:
   deb:
     depends:
       - libc6 (>= 2.35)
-      - libmpv2 | libmpv1
+      - libegl1
+      - libva2
+      - libva-drm2
+      - libva-x11-2
+      - libvdpau1
+      - libvulkan1
+      - libdrm2
       - libxkbcommon0
       - libgl1
       - libx11-6
@@ -38,7 +47,11 @@ overrides:
   rpm:
     depends:
       - glibc >= 2.35
-      - libmpv.so.2()(64bit)
+      - libglvnd-egl
+      - libva
+      - libvdpau
+      - vulkan-loader
+      - libdrm
       - libxkbcommon
       - mesa-libGL
       - libX11
