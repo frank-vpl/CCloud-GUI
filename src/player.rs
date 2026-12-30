@@ -59,6 +59,8 @@ pub struct Snapshot {
     pub notice: Option<String>,
     pub video: String,
     pub audio: String,
+    pub has_video: bool,
+    pub has_audio: bool,
     pub cache: f64,
 }
 impl Default for Snapshot {
@@ -77,6 +79,8 @@ impl Default for Snapshot {
             notice: None,
             video: String::new(),
             audio: String::new(),
+            has_video: false,
+            has_audio: false,
             cache: 0.0,
         }
     }
@@ -531,13 +535,27 @@ impl Engine {
         s.volume = self.num("volume");
         s.speed = self.num("speed");
         s.cache = self.num("demuxer-cache-duration");
+        let (width, height) = (self.num("width"), self.num("height"));
         s.video = format!(
             "{} × {}  {}",
-            self.num("width") as i64,
-            self.num("height") as i64,
+            width as i64,
+            height as i64,
             self.str("video-codec")
         );
         s.audio = self.str("audio-codec-name");
+        // Sticky while loading so episode/quality transitions do
+        // not drop the keep-awake guard between files; a ready
+        // audio-only file clears has_video again.
+        if width > 0.0 && height > 0.0 {
+            s.has_video = true;
+        } else if s.ready {
+            s.has_video = false;
+        }
+        if !s.audio.is_empty() {
+            s.has_audio = true;
+        } else if s.ready {
+            s.has_audio = false;
+        }
         s.loading = !s.ended && s.error.is_none() && (!s.ready || self.yes("paused-for-cache"));
         if !tracks {
             return;
@@ -621,7 +639,10 @@ impl Engine {
                                 break;
                             }
                             Command::Load(path, start) => {
+                                let (has_video, has_audio) = (s.has_video, s.has_audio);
                                 s = Snapshot::default();
+                                s.has_video = has_video;
+                                s.has_audio = has_audio;
                                 pending_seek = start;
                                 result = self.load(&path, start);
                             }

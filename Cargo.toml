@@ -1,6 +1,6 @@
 [package]
 name = "ccloud"
-version = "2.2.8"
+version = "2.2.9"
 edition = "2021"
 authors = ["Hossein Pira"]
 license = "MIT"
@@ -27,6 +27,7 @@ rustix = { version = "1", features = ["fs"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Storage_FileSystem",
+    "Win32_System_Power",
     "Win32_UI_WindowsAndMessaging",
 ] }
 raw-window-handle = "0.6"
