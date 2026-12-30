@@ -317,21 +317,19 @@ impl Engine {
                 if let Ok(exe) = std::env::current_exe() {
                     if let Some(dir) = exe.parent() {
                         for bundle in [dir.join("../lib/ccloud"), dir.join("lib/ccloud")] {
-                            let mut libs: Vec<std::path::PathBuf> =
-                                std::fs::read_dir(&bundle)
-                                    .map(|entries| {
-                                        entries
-                                            .flatten()
-                                            .map(|e| e.path())
-                                            .filter(|p| {
-                                                p.file_name()
-                                                    .is_some_and(|n| {
-                                                        n.to_string_lossy().contains(".so")
-                                                    })
+                            let mut libs: Vec<std::path::PathBuf> = std::fs::read_dir(&bundle)
+                                .map(|entries| {
+                                    entries
+                                        .flatten()
+                                        .map(|e| e.path())
+                                        .filter(|p| {
+                                            p.file_name().is_some_and(|n| {
+                                                n.to_string_lossy().contains(".so")
                                             })
-                                            .collect()
-                                    })
-                                    .unwrap_or_default();
+                                        })
+                                        .collect()
+                                })
+                                .unwrap_or_default();
                             if libs.is_empty() {
                                 continue;
                             }
